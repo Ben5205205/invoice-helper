@@ -193,5 +193,11 @@ calls = []; await S.staffTick(env, db, L, at(add(R1, -8), 6)); t(!calls.some(c =
   r = await S.runStaffTool(c, "shift_edit", { action: "cancel", person: "戴大哥", dates: ["2027-01-21", "2027-02-01"] });
   t(r.done.length === 1 && /2\/1/.test(r.not_found) && sq.prepare("SELECT COUNT(*) n FROM line_shifts WHERE chat_id='Cedit' AND status='ok'").get().n === 1, "shift_edit cancel + not found");
   t(c.cards && c.cards.length >= 1, "roster card attached");
+  // 法會當天＋隔天又是法會（那天也是蓋章日）：不強制現場
+  sq.prepare("INSERT OR IGNORE INTO line_rites(date,name,kind,updated) VALUES(?,?,?,?)").run("2027-02-20", "法會A", "normal", 1);
+  sq.prepare("INSERT OR IGNORE INTO line_rites(date,name,kind,updated) VALUES(?,?,?,?)").run("2027-02-21", "福德正神招財祈福法會（做牙）", "yaya", 1);
+  t(await S.riteDay(db, "2027-01-23") && !(await S.riteDay(db, "2027-02-20")), "riteDay: dual day not forced");
+  await S.runStaffTool(c, "shift_edit", { action: "add", person: "小美", dates: ["2027-02-20"], role: "蓋章" });
+  t(sq.prepare("SELECT role FROM line_shifts WHERE chat_id='Cedit' AND person='小美'").get().role === "蓋章", "dual day keeps 蓋章");
 }
 console.log(`${ok} passed, ${bad} failed`);
