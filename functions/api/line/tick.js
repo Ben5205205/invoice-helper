@@ -84,7 +84,7 @@ export async function onRequestPost({ request, env }) {
   // 拆帳送出 10 分鐘還沒人按「貼出請款單」：推播請款卡（備援）
   try { const n = await pendingCards(env, db, line, now); if (n) sent.cards = n; } catch (e) { console.log("cards failed", e.message); }
 
-  // 每天早上讀一次官網的法會日期
+  // 每個月讀一次官網的法會日期（接下來三個月）
   try { await dailyRites(env, db, now); } catch (e) { console.log("rites", e.message); }
   // 每週一 09:00：私訊管理員上週的 AI 開銷
   try { if (await weeklyCost(env, db, now)) sent.weekly = true; } catch (e) { console.log("weekly cost", e.message); }
