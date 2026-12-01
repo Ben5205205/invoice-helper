@@ -48,6 +48,7 @@ const send = async ev => { const body = JSON.stringify({ events: [{ webhookEvent
 const replies = () => calls.filter(c => c.url.endsWith("/message/reply")).map(c => c.body.messages)[0] || [];
 const say = (u, text) => send({ type: "message", source: { type: "group", groupId: G, userId: u }, message: { type: "text", id: "m" + n, text: "@小幫手 " + text, mention: { mentionees: [{ index: 0, length: 4, isSelf: true }] } } });
 const photo = (u, id) => send({ type: "message", source: { type: "group", groupId: G, userId: u }, message: { type: "image", id } });
+const quote = (u, qid, text) => send({ type: "message", source: { type: "group", groupId: G, userId: u }, message: { type: "text", id: "m" + n, text: "@小幫手 " + text, quotedMessageId: qid, mention: { mentionees: [{ index: 0, length: 4, isSelf: true }] } } });
 const press = (u, data) => send({ type: "postback", source: { type: "group", groupId: G, userId: u }, postback: { data } });
 
 // 0. 純計算：照範例，A 33,954／J 27,424／B 21,894／I 6,864／玄 18,464，加總 108,600
@@ -66,9 +67,9 @@ d0.shared[0].who = [gid("A"), gid("B"), gid("I")];   // 芭樂盤 200 三人分
 const r1 = S.compute(d0);
 t(r1.people.reduce((a, p) => a + p.total, 0) === 108600, "uneven split still sums exactly");
 
-// 1. 沒說過開啟的群組：預設用嚴格標準（只認酒店／KTV 帳單），不是就不回
+// 1. 照片不再自動判斷是不是帳單（Ben 12/1）：不花錢、不回
 isBill = false; await photo("U_andy", "p0");
-t(claudeCalls.length === 1 && /^check:/.test(claudeCalls[0]) && calls.some(c => c.body?.system && /小姐的代支/.test(c.body.system)) && !replies().length, "default strict check, silent");
+t(claudeCalls.length === 0 && !replies().length, "photo: no auto bill check, silent");
 // 廠商群組不判斷
 sq.prepare(`INSERT INTO line_kv VALUES('flows','[{"notify":"Cvendor"}]')`).run(); claudeCalls.length = 0;
 await send({ type: "message", source: { type: "group", groupId: "Cvendor", userId: "U_andy" }, message: { type: "image", id: "pv" } });
@@ -79,21 +80,21 @@ await say("U_andy", "開啟拆帳"); t(/只有 Ben/.test(replies()[0]?.text), "n
 await say("U_ben", "啟動拆賬"); t(/開啟拆帳/.test(replies()[0]?.text), "admin enables (啟動拆賬) " + replies()[0]?.text);
 t(sq.prepare("SELECT v FROM line_kv WHERE k='split:on:Cbar'").get()?.v === "1", "enabled flag");
 await say("U_andy", "說明"); t(JSON.stringify(replies()[0]).includes("拆帳單"), "help card shows split item when on");
-// 3. 一般照片：只花 Haiku、不回
+// 3. 開了拆帳也一樣：照片不自動判斷
 isBill = false; claudeCalls.length = 0; await photo("U_andy", "p1");
-t(claudeCalls.length === 1 && /^check:/.test(claudeCalls[0]) && !replies().length && calls.some(c => c.body?.system && /小姐的代支/.test(c.body.system)), "non-bill photo silent (strict even when enabled)");
-// 4. 帳單照片 → 讀帳單 → @Ben 問人名
+t(claudeCalls.length === 0 && !replies().length, "photo silent even when enabled");
+// 4. 帳單照片 → 回覆那張照片說「幫我拆帳」→ 讀帳單 → 給表單
 isBill = true; claudeCalls.length = 0; await photo("U_andy", "p2");
+t(!replies().length && !claudeCalls.length, "bill photo alone: silent");
+await quote("U_ben", "p2", "這張幫我拆帳一下");
 let m = replies();
 t(claudeCalls.some(c => /^read:/.test(c)), "sonnet reads bill");
-const bodies = calls.filter(c => c.url.includes("anthropic")).map(c => c.body);
-t(bodies.filter(b => /判斷這張照片是不是/.test(b.system)).every(b => b.thinking?.type === "disabled" && !/haiku/.test(b.model)) && bodies.some(b => /判斷這張照片是不是/.test(b.system)), "bill check: no haiku, thinking off");
 t(m.length === 1 && m[0]?.type === "flex" && /如要拆單服務，請填寫表單/.test(m[0].altText), "one line + form button " + JSON.stringify(m).slice(0, 200));
 t(!JSON.stringify(m).includes("108,600") && !JSON.stringify(m).includes("代支"), "no bill breakdown in chat");
 t(JSON.stringify(m[0]).includes("/split/form?t=") && JSON.stringify(m[0]).includes("填寫拆帳表單"), "form button");
 t(sq.prepare("SELECT count(*) n FROM line_splits").get().n === 1 && sq.prepare("SELECT count(*) n FROM line_split_imgs").get().n === 1, "split + photo saved");
-// 第二張（同單號）→ 併進同一張
-await photo("U_andy", "p3");
+// 第二張（同單號）→ 回覆它說拆帳 → 併進同一張
+await photo("U_andy", "p3"); await quote("U_ben", "p3", "拆帳");
 t(sq.prepare("SELECT count(*) n FROM line_splits").get().n === 1 && sq.prepare("SELECT count(*) n FROM line_split_imgs").get().n === 2, "second photo merged");
 t(/第二張也讀進來了/.test(replies()[0]?.altText || ""), "merged message");
 // 「拆帳」（沒回覆照片）＝再貼一次開始拆帳卡片，不重讀
@@ -165,16 +166,16 @@ t((await im.onRequestGet({ request: new Request(`https://x.dev/split/img?t=${tok
 // 10. 拆帳紀錄指令、手動「拆帳」（回覆照片）在沒開的群組也行
 await say("U_andy", "拆帳紀錄"); t(/\/split\?t=/.test(replies()[0]?.text), "records link");
 await say("U_ben", "關掉拆帳。"); t(sq.prepare("SELECT v FROM line_kv WHERE k='split:on:Cbar'").get()?.v === "0", "disabled (關掉拆帳。)"); claudeCalls.length = 0;
-await photo("U_andy", "p9"); t(!claudeCalls.length, "off again");
+globalThis.billNoMock = "60000001"; await photo("U_andy", "p9"); t(!claudeCalls.length, "off again");
 await send({ type: "message", source: { type: "group", groupId: G, userId: "U_andy" }, message: { type: "text", id: "q1", text: "@小幫手 拆帳", quotedMessageId: "p9", mention: { mentionees: [{ index: 0, length: 4, isSelf: true }] } } });
-t(sq.prepare("SELECT count(*) n FROM line_splits").get().n === 2 && /請填寫表單/.test(replies()[0]?.altText || ""), "manual 拆帳 by reply");
+t(sq.prepare("SELECT count(*) n FROM line_splits").get().n === 2 && /請填寫表單/.test(replies()[0]?.altText || ""), "manual 拆帳 by reply"); delete globalThis.billNoMock;
 // 10b. 別的群組已經拆好的同一張單：直接給結果卡，不問要不要拆、不重讀帳單
 isBill = true; claudeCalls.length = 0;
-await send({ type: "message", source: { type: "user", userId: "U_ben" }, message: { type: "image", id: "dm0" } });
+await send({ type: "message", source: { type: "user", userId: "U_ben" }, message: { type: "image", id: "dm0" } }); t(!replies().length, "DM photo silent"); await send({ type: "message", source: { type: "user", userId: "U_ben" }, message: { type: "text", id: "dq" + n, text: "拆帳", quotedMessageId: "dm0" } });
 t(/單已拆過$/.test(replies()[0]?.altText || "") && /sp:pick:s:/.test(JSON.stringify(replies()[0] || {})) && !claudeCalls.some(c => /^read:/.test(c)), "bill done in another group → result card " + JSON.stringify(replies()).slice(0, 120));
 // 11. 私訊（Ben）傳帳單照片：也直接給表單，不走一般分析（換一張沒拆過的單）
 globalThis.billNoMock = "70000001"; claudeCalls.length = 0;
-await send({ type: "message", source: { type: "user", userId: "U_ben" }, message: { type: "image", id: "dm1" } });
+await send({ type: "message", source: { type: "user", userId: "U_ben" }, message: { type: "image", id: "dm1" } }); await send({ type: "message", source: { type: "user", userId: "U_ben" }, message: { type: "text", id: "dq" + n, text: "拆帳", quotedMessageId: "dm1" } });
 t(/如要拆單服務/.test(replies()[0]?.altText || "") && claudeCalls.filter(c => /^read:/.test(c)).length === 1 && sq.prepare("SELECT count(*) n FROM line_splits WHERE chat_id='U_ben'").get().n === 1, "DM bill → form " + JSON.stringify(replies()).slice(0, 150));
 globalThis.billNoMock = null;
 // 12. 內嵌視窗：只有 Ben 能送；按鈕改成 liff.line.me；liff.state 轉址
@@ -216,7 +217,7 @@ sq.prepare("DELETE FROM line_kv WHERE k='liff:split'").run();
 sq.prepare("UPDATE line_kv SET v='1' WHERE k='split:on:Cbar'").run();
 sq.prepare("UPDATE line_splits SET status='done' WHERE chat_id='Cbar'").run();
 isBill = true; claudeCalls.length = 0;
-await photo("U_andy", "p20");
+await photo("U_andy", "p20"); await quote("U_ben", "p20", "幫我拆帳");
 { const m = replies(); t(/單已拆過$/.test(m[0]?.altText || "") && JSON.stringify(m).includes("重新拆") && JSON.stringify(m).includes("sp:pick:s:") && !claudeCalls.some(c => /^read:/.test(c)), "repost done bill → 單已拆過 + buttons, no re-read " + JSON.stringify(m).slice(0, 120)); }
 await send({ type: "postback", source: { type: "group", groupId: G, userId: "U_ben" }, postback: { data: "split:no" } });
 t(!replies().length, "不用 → quiet");
