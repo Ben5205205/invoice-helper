@@ -164,20 +164,8 @@ async function handle(env, ev, origin) {
       if (video && !who.optout) await record(db, chatId, userId, who.name, `［傳了影片${msg.duration ? "，約 " + Math.max(1, Math.round(msg.duration / 60e3)) + " 分鐘" : ""}${msg.fileName ? "：" + msg.fileName : ""}］`, "video:" + msg.id);
       else if (audio && !who.optout) await record(db, chatId, userId, who.name, `［傳了錄音${msg.duration ? "，約 " + Math.max(1, Math.round(msg.duration / 60e3)) + " 分鐘" : ""}${msg.fileName ? "：" + msg.fileName : ""}］`, "audio:" + msg.id);
       else if (msg.type === "image" && !who.optout) await record(db, chatId, userId, who.name, "［傳了一張照片］", msg.id);
-      // 開了拆帳的群組：照片先讓便宜的 AI 看是不是帳單，是就開始拆帳
-      // 群組照片：預設用嚴格標準判斷是不是酒店／KTV 帳單；說過「開啟拆帳」的群組用寬鬆標準；關掉的、廠商群組不判斷
-      // 拆帳喵也在這個群組：帳單交給拆帳喵，小幫手不判斷
-      const sm = msg.type === "image" && !(await kv.get(db, "miao:in:" + chatId)) ? await splitMode(db, chatId) : "off";
-      if (sm !== "off" && env.ANTHROPIC_API_KEY && (await budgetLeft(env, db))) {
-        try {
-          await noteImage(db, chatId, msg.id, ev.timestamp || Date.now(), msg.imageSet);
-          const img = await line.content(msg.id, 4.5 * 1024 * 1024);
-          const hit = await looksLikeBill(env, db, chatId, img, sm === "strict");
-          if (hit) return billReply(env, db, line, ev, chatId, userId, [img], hit.bill_no, origin);
-          await flushBurst(db, line, chatId, msg.id, { k: "other" }, origin);
-        } catch (e) { console.log("bill check", e.message); await flushBurst(db, line, chatId, msg.id, { k: "other" }, origin).catch(() => {}); }
-      }
-      else if (msg.type === "file" && !who.optout) await record(db, chatId, userId, who.name, `［傳了檔案：${msg.fileName || "檔案"}］`, "file:" + msg.id);
+      // 帳單不再自動判斷：要拆帳時，回覆（引用）帳單照片說「拆帳」才拆（Ben 12/1）
+      if (msg.type === "file" && !who.optout) await record(db, chatId, userId, who.name, `［傳了檔案：${msg.fileName || "檔案"}］`, "file:" + msg.id);
       // 全開模式：不是帳單的照片、還有檔案，先讀過記重點（不回話），之後 @ 問就知道內容
       if ((msg.type === "image" || (msg.type === "file" && !audio && !video)) && !who.optout && !priv && env.ANTHROPIC_API_KEY && (await boostOn(db, chatId)) && (await budgetLeft(env, db))) {
         await autoRead(env, db, line, chatId, msg).catch(e => console.log("auto read", e.message));
@@ -187,15 +175,12 @@ async function handle(env, ev, origin) {
       if (priv && ["image", "file", "audio", "video"].includes(msg.type)) { await addPending(db, chatId, { id: msg.id, type: msg.type, fileName: msg.fileName || "", ts: ev.timestamp || Date.now() }); return; }
       return;   // 群組裡的貼圖、照片、錄音不回應
     }
-    // 私訊（只有 Ben）傳帳單照片：跟群組一樣直接給拆帳表單，不先分析帳目
-    if (msg.type === "image" && env.ANTHROPIC_API_KEY && (await budgetLeft(env, db))) {
-      try {
-        await noteImage(db, chatId, msg.id, ev.timestamp || Date.now(), msg.imageSet);
-        const img = await line.content(msg.id, 4.5 * 1024 * 1024);
-        const hit = await looksLikeBill(env, db, chatId, img);
-        if (hit) { await line.loading(userId, 60).catch(() => {}); return billReply(env, db, line, ev, chatId, userId, [img], hit.bill_no, origin); }
-        await flushBurst(db, line, chatId, msg.id, { k: "other" }, origin);
-      } catch (e) { console.log("dm bill check", e.message); await flushBurst(db, line, chatId, msg.id, { k: "other" }, origin).catch(() => {}); }
+    // 私訊傳照片、檔案：先記著不回話（回覆那張照片再說要做什麼：拆帳、記帳、看內容、「存 標題」存雲端）
+    if (msg.type === "image" || (msg.type === "file" && !audio && !video)) {
+      const fn = msg.fileName || "檔案";
+      await record(db, chatId, userId, who.name, msg.type === "image" ? "［傳了一張照片］" : `［傳了檔案：${fn}］`, msg.type === "image" ? msg.id : "file:" + msg.id);
+      await addPending(db, chatId, { id: msg.id, type: msg.type, fileName: msg.fileName || "", ts: ev.timestamp || Date.now() });
+      return;
     }
     if (video) return answer({ env, db, line, ev, chatId, userId, userName: who.name, origin, chips }, VIDEO_ASK, "（傳了影片）", { id: msg.id, name: msg.fileName || "", video: true, duration: msg.duration, file: msg.type === "file" });
     if (audio) return answer({ env, db, line, ev, chatId, userId, userName: who.name, origin, chips }, AUDIO_ASK, "（傳了錄音）", { id: msg.id, name: msg.fileName || "", audio: true, duration: msg.duration });
@@ -431,7 +416,7 @@ async function handle(env, ev, origin) {
     if (!(await isAdmin(db, userId))) return reply("拆帳設定只有 Ben 能改。");
     const on = !/關|停|取消/.test(sc);
     await kv.set(db, "split:on:" + chatId, on ? "1" : "0");
-    return reply(on ? "好，這個群組開啟拆帳：之後貼帳單照片，我會直接附拆帳表單。" : "好，這個群組關閉自動拆帳。要拆還是可以回覆帳單照片 @我 說「拆帳」。");
+    return reply((on ? "好，這個群組開啟拆帳。" : "好，這個群組關閉拆帳。") + "帳單照片不會自動讀：要拆帳時，回覆那張帳單照片 @我 說「拆帳」就好。");
   }
   // 「請款單」：用回覆貼出這裡最近一張已結算、還沒貼的請款卡（免費）；都貼過了就貼最近一張
   if (/^(貼出)?(請款單|請款卡)$/.test(c.replace(/[。！!～~\s]+$/g, "").trim())) {
@@ -441,11 +426,18 @@ async function handle(env, ev, origin) {
     return line.reply(ev.replyToken, await replyCard(db, { ...r, d: JSON.parse(r.data) })).catch(e => console.log("card reply failed", e.message));
   }
   if (/^(拆帳|分帳)(紀錄|記錄|明細|網頁)$/.test(sc)) return reply(`${group ? "這個群組" : "私訊"}的拆帳紀錄：\n${origin}/split?t=${await splitToken(db, chatId)}`);
-  if (/^(拆帳|拆單|分帳|拆這張|拆一下|算一下|拆帳單|這張拆帳)$/.test(sc)) {
+  const splitAsk = /^(拆帳|拆單|分帳|拆這張|拆一下|算一下|拆帳單|這張拆帳)$/.test(sc) || (!!msg.quotedMessageId && /拆帳|拆賬|拆單|分帳|分賬|拆一下|拆這張/.test(c) && !/紀錄|記錄|明細|網頁|怎麼|如何|為什麼|嗎[？?]?$/.test(c));
+  if (splitAsk) {
     // 回覆某張照片，或抓最近 15 分鐘的照片（最多 2 張，同一張單的明細＋結帳單）
     const ids = [];
-    if (msg.quotedMessageId) ids.push(msg.quotedMessageId);
-    else {
+    if (msg.quotedMessageId) {
+      ids.push(msg.quotedMessageId);
+      // 說「這兩張／這些／一起」：同一個人前後 90 秒內傳的照片一起拆（明細＋結帳單）
+      if (/兩張|2張|二張|這些|一起|全部/.test(c)) {
+        const q = await db.prepare("SELECT user_id,ts FROM line_msgs WHERE chat_id=? AND media=? LIMIT 1").bind(chatId, msg.quotedMessageId).first();
+        if (q) { const { results } = await db.prepare("SELECT media FROM line_msgs WHERE chat_id=? AND user_id IS ? AND media IS NOT NULL AND media NOT LIKE '%:%' AND media<>? AND ts BETWEEN ? AND ? ORDER BY id LIMIT 3").bind(chatId, q.user_id, msg.quotedMessageId, q.ts - 90e3, q.ts + 90e3).all(); ids.push(...results.map(r => r.media)); }
+      }
+    } else {
       // 已經有讀好、還沒拆完的單：再貼一次「開始拆帳」卡片就好，不重讀
       const sp = await openSplit(db, chatId);
       if (sp) {
@@ -460,7 +452,10 @@ async function handle(env, ev, origin) {
     const imgs = [];
     for (const id of ids) { try { imgs.push(await line.content(id, 4.5 * 1024 * 1024)); } catch (e) { console.log("bill img", e.message); } }
     if (!imgs.length) return reply("照片讀不到了，可能已經過期，再貼一次？");
-    return billReply(env, db, line, ev, chatId, userId, imgs, "", origin);
+    // 先看單號（便宜）：同一張單拆過了就直接給結果，不重讀
+    const hit = await looksLikeBill(env, db, chatId, imgs[0]).catch(() => null);
+    if (!isGroup(chatId)) await line.loading(userId, 60).catch(() => {});
+    return billReply(env, db, line, ev, chatId, userId, imgs, hit?.bill_no || "", origin);
   }
 
   // ---- 交給 AI ----
@@ -471,6 +466,11 @@ async function handle(env, ev, origin) {
     const q = await db.prepare("SELECT text,media FROM line_msgs WHERE chat_id=? AND (media=? OR media=? OR media=? OR media=?) LIMIT 1").bind(chatId, msg.quotedMessageId, "file:" + msg.quotedMessageId, "audio:" + msg.quotedMessageId, "video:" + msg.quotedMessageId).first();
     if (q) attach = q.media.startsWith("video:") ? { id: msg.quotedMessageId, name: (q.text.match(/：(.*)］/) || [])[1] || "", video: true } : q.media.startsWith("audio:") ? { id: msg.quotedMessageId, name: (q.text.match(/：(.*)］/) || [])[1] || "", audio: true }
       : { id: msg.quotedMessageId, name: q.media.startsWith("file:") ? (q.text.match(/檔案：(.*)］/) || [])[1] || "" : "照片.jpg" };
+    // 沒記到的（例如以前私訊傳的照片）：直接跟 LINE 拿；拿得到照片或檔案就當附件，拿不到（文字訊息）就算了
+    else if (!(await quotedBot(db, msg.quotedMessageId))) {
+      try { const f = await line.content(msg.quotedMessageId, 4.5 * 1024 * 1024); if (/^image\/|pdf/.test(f.type || "")) attach = { id: msg.quotedMessageId, name: /pdf/.test(f.type) ? "檔案.pdf" : "照片.jpg" }; }
+      catch (e) { /* 不是照片或已過期 */ }
+    }
   }
   // 「整理剛剛的錄音」「會議錄音轉文字」：沒引用時抓最近 24 小時的錄音（先找自己傳的）
   if (!attach && group && /錄音|語音/.test(c) && /整理|轉|逐字|摘要|重點|紀錄|記錄|會議/.test(c)) {
@@ -496,7 +496,7 @@ async function handle(env, ev, origin) {
   const ask2 = qb ? `（${who.name} 是回覆你之前傳的這則訊息在問：「${qb.slice(0, 2500)}」）\n${ask}`
     : qh ? `（${who.name} 引用了 ${qh.name} 說的這句話：「${String(qh.text).slice(0, 1500)}」，他的問題是針對這句話；先弄懂這句話在說什麼，再回答他。）\n${ask}`
     : msg.quotedMessageId && !attach ? `（${who.name} 引用了群組裡的一則訊息在問你，但那則訊息你看不到內容；看最近的對話推測他引用的是哪句，推測不出來就簡短問他是哪一句。）\n${ask}` : ask;
-  return answer({ env, db, line, ev, chatId, userId, userName: who.name, origin, chips, rawText: raw }, ask2, ask, attach);
+  return answer({ env, db, line, ev, chatId, userId, userName: who.name, origin, chips, rawText: raw, quotedId: msg.quotedMessageId || null }, ask2, ask, attach);
 }
 
 /* 讀帳單並在群組 @Ben 問人名（讀帳單要 20～40 秒，回覆權杖過期就改推播） */
