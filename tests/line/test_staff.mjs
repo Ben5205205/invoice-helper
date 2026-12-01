@@ -180,4 +180,18 @@ calls = []; await S.staffTick(env, db, L, at(add(R1, -8), 6)); t(!calls.some(c =
   t(!claudeBodies.some(b => /排班秘書/.test(JSON.stringify(b.system))) && !/看不到圖片/.test(js(ms)), "quoted image goes to chat " + js(ms).slice(0, 200));
   extract = null;
 }
+// shift_edit：AI 直接改班表；法會當天一律是現場
+{
+  const S = await import(R + "/lib/staffing.js");
+  sq.prepare("INSERT OR IGNORE INTO line_rites(date,name,kind,updated) VALUES(?,?,?,?)").run("2027-01-23", "測試法會", "normal", 1);
+  const c = { db, chatId: "Cedit", userName: "Q" };
+  let r = await S.runStaffTool(c, "shift_edit", { action: "add", person: "戴大哥", dates: ["2027-01-23", "2027-01-21"], role: "蓋章" });
+  const rows = sq.prepare("SELECT date,role FROM line_shifts WHERE chat_id='Cedit' AND status='ok' ORDER BY date").all();
+  t(r.ok && rows.length === 2 && rows[0].role === "蓋章" && rows[1].date === "2027-01-23" && rows[1].role === "現場", "shift_edit add, rite day forced 現場 " + JSON.stringify(rows));
+  r = await S.runStaffTool(c, "shift_edit", { action: "set_role", person: "戴大哥", dates: ["2027-01-21"], role: "現場" });
+  t(sq.prepare("SELECT role FROM line_shifts WHERE chat_id='Cedit' AND date='2027-01-21'").get().role === "現場", "shift_edit set_role");
+  r = await S.runStaffTool(c, "shift_edit", { action: "cancel", person: "戴大哥", dates: ["2027-01-21", "2027-02-01"] });
+  t(r.done.length === 1 && /2\/1/.test(r.not_found) && sq.prepare("SELECT COUNT(*) n FROM line_shifts WHERE chat_id='Cedit' AND status='ok'").get().n === 1, "shift_edit cancel + not found");
+  t(c.cards && c.cards.length >= 1, "roster card attached");
+}
 console.log(`${ok} passed, ${bad} failed`);
