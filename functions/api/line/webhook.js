@@ -211,11 +211,18 @@ async function handle(env, ev, origin) {
   // 回覆的是照片／檔案（例如「這張圖是法會日期，幫忙新增」）：交給一般對話，它看得到圖片，也能用新增法會的工具
   const quotesMedia = !!msg.quotedMessageId && !!(await db.prepare("SELECT 1 FROM line_msgs WHERE chat_id=? AND media IN (?,?,?,?) LIMIT 1").bind(chatId, msg.quotedMessageId, "file:" + msg.quotedMessageId, "audio:" + msg.quotedMessageId, "video:" + msg.quotedMessageId).first());
   // 貼試算表連結、或回覆名冊確認卡：是做名冊，不是排班
-  const rosterMsg = group && (!!sheetLink(raw) || (!!msg.quotedMessageId && !!(await kv.get(db, "roster:card:" + msg.quotedMessageId))));
+  const rosterTalk = /(拆|分)成?.{0,4}[份分]|名冊|唱名|順序|第一份|多\s*\d+\s*個名字|公司.{0,4}算/.test(raw) && !/(開啟|打開|啟用|關閉|關掉|停用)名冊/.test(raw);
+  const rosterMsg = group && (!!sheetLink(raw) || rosterTalk || (!!msg.quotedMessageId && !!(await kv.get(db, "roster:card:" + msg.quotedMessageId))));
   if (staff && !who.optout && command === null && !staffCmd && !quotesMedia && !rosterMsg) { if (await watchStaff(env, db, line, { chatId, userId, name: who.name, text: raw.replace(/[@＠]\s?小幫手/g, "").trim(), replyToken: ev.replyToken, ts: ev.timestamp || Date.now(), quotedId: msg.quotedMessageId || null }).catch(e => { console.log("watchStaff", e.message); return false; })) return; }
   // 疏文法會名冊：開了名冊的群組，有人貼試算表連結（或回覆確認卡修改）不用 @（Ben 和同事都可以，12/9）
   if (group && command === null && !who.optout && (await rosterOn(db, chatId))) {
-    const link = sheetLink(raw), qj = msg.quotedMessageId ? await kv.get(db, "roster:card:" + msg.quotedMessageId) : null;
+    const link = sheetLink(raw);
+    let qj = msg.quotedMessageId ? await kv.get(db, "roster:card:" + msg.quotedMessageId) : null;
+    // 沒回覆卡片、但在講名冊（拆份、改順序）：套用這個群組 12 小時內最近的那份名冊
+    if (!link && !qj && !msg.quotedMessageId && rosterTalk) {
+      const last = await db.prepare("SELECT id FROM line_roster_jobs WHERE chat_id=? AND updated>? ORDER BY updated DESC LIMIT 1").bind(chatId, Date.now() - 12 * 3600e3).first();
+      if (last) qj = last.id;
+    }
     if (link || qj) {
       await line.loading(chatId, 60).catch(() => {});
       return startRoster(env, db, line, { chatId, userId, text: raw.replace(/https?:\/\/\S+/g, "").replace(/[@＠]\s?小幫手/g, "").trim(), link, replyToken: ev.replyToken, quotedJob: link ? null : qj });
