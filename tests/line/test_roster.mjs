@@ -95,4 +95,10 @@ calls = [];
 await RO.finishRoster(env, db, L, { ...job, config: JSON.stringify({ title: "11-08名冊" }) }, { ok: true, summary: { total: 7, people: 6, companies: 1 }, files: [{ label: "完整名冊", pages: 1, first: "a", last: "b", url: "https://drive.google.com/x" }] });
 const push = calls.find(c => c.url.endsWith("/message/push"));
 t(push && /名冊做好了｜11-08名冊/.test(js(push.body)) && /drive\.google\.com\/x/.test(js(push.body)), "result pushed");
+// 10. 做好後才回覆卡片說要拆份：照同一份名單另開一份草稿，貼新確認卡
+sq.prepare("UPDATE line_roster_jobs SET status='done' WHERE id=?").run(job.id);
+const before = sq.prepare("SELECT COUNT(*) n FROM line_roster_jobs").get().n;
+aiOut = { title: "11-08名冊", order: ["福田︱尊榮富足大老闆", "NK", "NB-月繳", "J"], remove: [], split: { parts: 2, first_extra: 15, company_weight: 2 }, note: "" };
+ms = await say("U_ben", "拆成兩份，第一份多15個名字", { quotedMessageId: card.k.slice(12) });
+t(sq.prepare("SELECT COUNT(*) n FROM line_roster_jobs").get().n === before + 1 && /分 2 份/.test(js(ms)) && sq.prepare("SELECT status FROM line_roster_jobs WHERE id=?").get(job.id).status === "done", "redo from done job " + js(ms).slice(0, 200));
 console.log(`${ok} passed, ${bad} failed`);
