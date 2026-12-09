@@ -119,10 +119,10 @@ async function handle(env, ev, origin) {
       if (d === "split:no") return;
       const gp = d.match(/^grp:(\w+):([CR]\w+)$/);
       if (gp) return reply(await applyGroupPick(env, db, { pid: gp[1], groupId: gp[2], userId, isAdmin: await isAdmin(db, userId) }));
-      // 名冊確認卡：確定製作／取消（只有管理員）
+      // 名冊確認卡：確定製作／取消（開了名冊的群組，大家都可以按；12/9）
       const ro = d.match(/^roster:(go|no):(\w+)$/);
       if (ro) {
-        if (!(await isAdmin(db, userId))) return reply("名冊只有 Ben 能確定。");
+        if (!(await isAdmin(db, userId)) && !(group && (await rosterOn(db, chatId)))) return reply("名冊只有 Ben 能確定。");
         if (ro[1] === "no") { await db.prepare("UPDATE line_roster_jobs SET status='cancelled', updated=? WHERE id=? AND chat_id=? AND status='draft'").bind(Date.now(), ro[2], chatId).run(); return reply("好，這份名冊取消。"); }
         return reply(await goRoster(env, db, { chatId, id: ro[2] }));
       }
@@ -213,8 +213,8 @@ async function handle(env, ev, origin) {
   // 貼試算表連結、或回覆名冊確認卡：是做名冊，不是排班
   const rosterMsg = group && (!!sheetLink(raw) || (!!msg.quotedMessageId && !!(await kv.get(db, "roster:card:" + msg.quotedMessageId))));
   if (staff && !who.optout && command === null && !staffCmd && !quotesMedia && !rosterMsg) { if (await watchStaff(env, db, line, { chatId, userId, name: who.name, text: raw.replace(/[@＠]\s?小幫手/g, "").trim(), replyToken: ev.replyToken, ts: ev.timestamp || Date.now(), quotedId: msg.quotedMessageId || null }).catch(e => { console.log("watchStaff", e.message); return false; })) return; }
-  // 疏文法會名冊：開了名冊的群組，Ben 貼試算表連結（或回覆確認卡修改）不用 @
-  if (group && command === null && (await rosterOn(db, chatId)) && (await isAdmin(db, userId))) {
+  // 疏文法會名冊：開了名冊的群組，有人貼試算表連結（或回覆確認卡修改）不用 @（Ben 和同事都可以，12/9）
+  if (group && command === null && !who.optout && (await rosterOn(db, chatId))) {
     const link = sheetLink(raw), qj = msg.quotedMessageId ? await kv.get(db, "roster:card:" + msg.quotedMessageId) : null;
     if (link || qj) {
       await line.loading(chatId, 60).catch(() => {});
@@ -228,6 +228,9 @@ async function handle(env, ev, origin) {
     else if (!(await kv.json(db, "flows", []).catch(() => [])).some(f => f.notify === chatId)
       && (await isForBot(env, db, { chatId, userId, name: who.name, text, ts: ev.timestamp || Date.now(), isAdmin: await isAdmin(db, userId) }))) addressed = true;
   }
+  // 「每句都要反應」的群組（Ben 設定）：沒叫它也當成在跟它說話；只是「好／收到」這類就不理，AI 判斷不用回時會回［略過］
+  let passive = false;
+  if (group && !addressed && !who.optout && command === null && (await kv.get(db, "talkall:" + chatId)) === "1" && !/^(好|好的|好喔|好唷|ok|okay|收到|了解|瞭解|謝謝|感謝|嗯+|喔+|哦+|哈+|讚|👍|🙏|～|~)[!！。.～~\s]*$/i.test(text)) { addressed = true; passive = true; }
   if (group && !addressed && !who.optout) await watchCommit(env, db, line, { chatId, userId, name: who.name, text: raw, replyToken: ev.replyToken, chatName: await kv.get(db, "name:" + chatId) }).catch(e => console.log("watchCommit", e.message));
   // 全開模式的群組：沒人叫它，但說法不合邏輯、講不聽、氣氛僵了，可以自己出面（Ben 說「關閉插話」就不會）
   if (group && !addressed && !who.optout && command === null && !priv && (await interjectOn(db, chatId)) && (await budgetLeft(env, db))) {
@@ -329,6 +332,13 @@ async function handle(env, ev, origin) {
     if (/關|停/.test(sc)) { await db.prepare("DELETE FROM line_kv WHERE k=?").bind("boost:" + chatId).run(); return reply("好，這裡改回一般模式。"); }
     await kv.set(db, "boost:" + chatId, "1");
     return reply("好，這裡開成全開模式：回話用最強的模型、記得最近 7 天的對話；大家傳的照片和檔案我會先看過記重點，之後 @我 問就知道。每週一早上會私訊你上週的開銷。");
+  }
+  // ---- 每句都反應：開啟／關閉（只有管理員） ----
+  if (group && /^(開啟|打開|啟用|關閉|關掉|停用)(每句都?反應|每句都?回|全部回應)$/.test(sc)) {
+    if (!(await isAdmin(db, userId))) return reply("這個只有 Ben 能設定。");
+    if (/關|停/.test(sc)) { await db.prepare("DELETE FROM line_kv WHERE k=?").bind("talkall:" + chatId).run(); return reply("好，之後要 @我 或叫我，我才回。"); }
+    await kv.set(db, "talkall:" + chatId, "1");
+    return reply("好，這裡大家說的話我都會看，要做事或要回答的我就直接處理；只是聊天我就不插嘴。");
   }
   // ---- 主動插話：開啟／關閉（全開模式才有；只有管理員） ----
   if (group && /^(開啟|打開|啟用|關閉|關掉|停用)(主動)?插話$/.test(sc)) {
@@ -496,7 +506,8 @@ async function handle(env, ev, origin) {
   const ask2 = qb ? `（${who.name} 是回覆你之前傳的這則訊息在問：「${qb.slice(0, 2500)}」）\n${ask}`
     : qh ? `（${who.name} 引用了 ${qh.name} 說的這句話：「${String(qh.text).slice(0, 1500)}」，他的問題是針對這句話；先弄懂這句話在說什麼，再回答他。）\n${ask}`
     : msg.quotedMessageId && !attach ? `（${who.name} 引用了群組裡的一則訊息在問你，但那則訊息你看不到內容；看最近的對話推測他引用的是哪句，推測不出來就簡短問他是哪一句。）\n${ask}` : ask;
-  return answer({ env, db, line, ev, chatId, userId, userName: who.name, origin, chips, rawText: raw, quotedId: msg.quotedMessageId || null }, ask2, ask, attach);
+  const ask3 = passive ? `（這則沒有人特別叫你。只是同事之間聊天、不需要你做事或回答，就只回「［略過］」三個字，不要硬插話；需要你記錄、查看、整理、提醒、做名冊或回答的，就直接做。）\n${ask2}` : ask2;
+  return answer({ env, db, line, ev, chatId, userId, userName: who.name, origin, chips, rawText: raw, quotedId: msg.quotedMessageId || null, passive }, ask3, ask, attach);
 }
 
 /* 讀帳單並在群組 @Ben 問人名（讀帳單要 20～40 秒，回覆權杖過期就改推播） */
@@ -715,7 +726,7 @@ async function answer(ctx, text, logText, attach) {
     } catch (e) { return send(/讀不了|太大/.test(e.message) ? e.message : "檔案沒讀到，可能已經過期了，再傳一次？"); }
   }
   let out, pending = null, more = false;
-  try { const r = await chat(ctx, content, logText); out = r.text + (card && !/雲端備份/.test(tail) ? "" : tail); pending = r.pending; more = !!r.more; }
+  try { const r = await chat(ctx, content, logText); if (ctx.passive && /^\s*[［\[]略過[］\]]\s*$/.test(r.text || "") && !(ctx.cards || []).length && !r.pending) return; out = r.text + (card && !/雲端備份/.test(tail) ? "" : tail); pending = r.pending; more = !!r.more; }
   catch (e) {
     console.log("chat error", e.message);
     card = null;
