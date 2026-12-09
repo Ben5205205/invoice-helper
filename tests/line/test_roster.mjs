@@ -101,4 +101,9 @@ const before = sq.prepare("SELECT COUNT(*) n FROM line_roster_jobs").get().n;
 aiOut = { title: "11-08名冊", order: ["福田︱尊榮富足大老闆", "NK", "NB-月繳", "J"], remove: [], split: { parts: 2, first_extra: 15, company_weight: 2 }, note: "" };
 ms = await say("U_ben", "拆成兩份，第一份多15個名字", { quotedMessageId: card.k.slice(12) });
 t(sq.prepare("SELECT COUNT(*) n FROM line_roster_jobs").get().n === before + 1 && /分 2 份/.test(js(ms)) && sq.prepare("SELECT status FROM line_roster_jobs WHERE id=?").get(job.id).status === "done", "redo from done job " + js(ms).slice(0, 200));
+// 11. 沒回覆卡片、直接說「拆成兩分」：套用最近那份名冊
+const before2 = sq.prepare("SELECT COUNT(*) n FROM line_roster_jobs").get().n;
+sq.prepare("UPDATE line_roster_jobs SET status='done'").run();
+ms = await say("U_ben", "拆成兩分，第一份多15個名字，公司名算兩個。");
+t(sq.prepare("SELECT COUNT(*) n FROM line_roster_jobs").get().n === before2 + 1 && /名冊確認/.test(js(ms)), "no quote: uses latest roster " + js(ms).slice(0, 150));
 console.log(`${ok} passed, ${bad} failed`);
