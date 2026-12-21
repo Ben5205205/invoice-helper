@@ -15,6 +15,7 @@ sq.prepare("INSERT INTO line_kv VALUES('admins',?)").run(JSON.stringify(["U_ben"
 const G = "Croast", G2 = "Cplain";
 sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("persona:" + G, "zhugeroast");
 let imgPrompts = [], toolTurn = null, calls = [], bodies = [], reply = "好的", sentN = 0, gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
+let topicOff = false;
 globalThis.fetch = async (url, init = {}) => {
   url = String(url); const body = typeof init.body === "string" ? JSON.parse(init.body) : null; calls.push({ url, body });
   const J = j => new Response(JSON.stringify(j), { status: 200 });
@@ -28,6 +29,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (/請只描述每張照片裡那個人的外觀/.test(JSON.stringify(body.system || ""))) return J({ content: [{ type: "text", text: JSON.stringify([{ i: 1, use: true, look: "短黑髮、黑框眼鏡" }, { i: 2, use: false, look: "" }]) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
     if (toolTurn && body.tools) { const c = toolTurn; toolTurn = null; return J({ content: c, stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }); }
     const sys = JSON.stringify(body.system);
+    if (body.max_tokens === 80) return J({ content: [{ type: "text", text: JSON.stringify({ off: topicOff }) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 3 } });
     if (body.max_tokens === 600) return J({ content: [{ type: "text", text: typeof gateReply === "string" ? gateReply : JSON.stringify(gateReply) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
     if (/整理一個 LINE 群組/.test(sys)) return J({ content: [{ type: "text", text: JSON.stringify({ members: [{ name: "馮呱呱", gender: "男", role: "朋友" }], relations: "好兄弟", bot_role: "損友" }) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
     return J({ content: [{ type: "text", text: body.tools ? reply : "好的" }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
@@ -245,6 +247,25 @@ t(calls.some(c => c.url.endsWith("/message/push") && /排隊回來/.test(JSON.st
 const forged = JSON.stringify({ events: [{ type: "x-speak", webhookEventId: "forged", source: { type: "group", groupId: G }, ask: "亂講" }] });
 const fr = await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body: forged, headers: { "x-line-signature": "bad", "x-from-queue": "1" } }), env: envQ });
 t(fr.status === 401, "a forged speak job is rejected");
+// 正題群（Ben 12/22）：不管誰，講跟創業、賺錢無關的廢話就嗆爆；講正題照一般判斷；同一個人 20 秒內只嗆一次
+await A.kv.set(db, "ij:topic:Ctopic", JSON.stringify({ topic: "創業、賺錢" }));
+const tp0 = Date.now() + 7200e3;
+topicOff = true; bodies = [];
+const dt1 = await B.shouldInterject(env, db, { chatId: "Ctopic", name: "阿德", text: "今天好冷喔大家", ts: tp0 });
+t(dt1?.roast && dt1.kind === "嗆爆" && /創業、賺錢/.test(dt1.why) && /不咒人死/.test(dt1.why), "off-topic chatter is roasted");
+t(bodies.some(b => b.max_tokens === 80 && /創業、賺錢/.test(JSON.stringify(b.system)) && /今天好冷/.test(JSON.stringify(b.messages))), "the topic check sees the topic and the message");
+t(!(await B.shouldInterject(env, db, { chatId: "Ctopic", name: "阿德", text: "我要去吃火鍋", ts: tp0 + 5e3 })), "same person within 20s is roasted once");
+t(!!(await B.shouldInterject(env, db, { chatId: "Ctopic", name: "Jim", text: "火鍋讚喔", ts: tp0 + 6e3 }))?.roast, "someone else is roasted right away");
+t(!!(await B.shouldInterject(env, db, { chatId: "Ctopic", name: "阿德", text: "火鍋要沾沙茶", ts: tp0 + 26e3 }))?.roast, "same person again after 20s");
+topicOff = false; gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
+t(!(await B.shouldInterject(env, db, { chatId: "Ctopic", name: "Jake", text: "我覺得 v3 的客群可以再窄一點", ts: tp0 + 600e3 })), "on-topic talk goes through the normal gate (gate says no)");
+gateReply = { speak: true, kind: "不同看法", why: "客群太廣", confidence: 0.9 };
+const dt6 = await B.shouldInterject(env, db, { chatId: "Ctopic", name: "Jake", text: "我覺得 v3 的客群可以再窄一點", ts: tp0 + 1200e3 });
+t(dt6 && dt6.kind === "不同看法" && !/廢話/.test(dt6.why), "on-topic talk is answered the normal way when the gate says yes");
+gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
+bodies = [];
+await B.shouldInterject(env, db, { chatId: "Cnotopic", name: "阿德", text: "今天好冷喔大家", ts: tp0 });
+t(!bodies.some(b => b.max_tokens === 80), "groups without a topic skip the topic check");
 // 推播額度留一份
 await U.checkQuota(env, db, { quota: async () => ({ used: 37, limit: 200 }) }, at);
 t(JSON.parse(await A.kv.get(db, "quota:last")).used === 37, "quota snapshot saved");
