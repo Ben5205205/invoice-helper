@@ -30,6 +30,7 @@ const send = async ev => { const body = JSON.stringify({ events: [{ webhookEvent
 const replies = () => calls.filter(c => c.url.endsWith("/message/reply")).map(c => c.body.messages);
 const G = "Cg1";
 ins("INSERT INTO line_kv VALUES('persona:Cg1','yingying')");   // 功能表只在非孔明個性的群組亮（孔明群組打太極）
+ins("INSERT INTO line_kv VALUES('boost:Cg1','0')");   // 這裡測一般模式（新群組預設全開）
 ins("INSERT INTO line_kv VALUES('name:Cg1','96廣告分析')"); ins("INSERT INTO line_kv VALUES('name:Cg2','精油廠商')"); ins(`INSERT INTO line_kv VALUES('admins','["U_ben"]')`);
 
 // 1. 標點與名字
