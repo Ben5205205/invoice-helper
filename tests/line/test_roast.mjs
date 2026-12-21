@@ -14,15 +14,19 @@ const db = { prepare(q) { const st = sq.prepare(q); let a = []; const o = {
 sq.prepare("INSERT INTO line_kv VALUES('admins',?)").run(JSON.stringify(["U_ben"]));
 const G = "Croast", G2 = "Cplain";
 sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("persona:" + G, "zhugeroast");
-let calls = [], bodies = [], reply = "好的", sentN = 0, gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
+let imgPrompts = [], toolTurn = null, calls = [], bodies = [], reply = "好的", sentN = 0, gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
 globalThis.fetch = async (url, init = {}) => {
   url = String(url); const body = typeof init.body === "string" ? JSON.parse(init.body) : null; calls.push({ url, body });
   const J = j => new Response(JSON.stringify(j), { status: 200 });
   if (/\/members\/count/.test(url)) return J({ count: 9 });
-  if (/\/member\/|\/profile\//.test(url)) return J({ displayName: url.includes("U_ben") ? "Ben Wu" : "馮呱呱" });
+  if (/\/member\/|\/profile\//.test(url)) return J({ displayName: url.includes("U_ben") ? "Ben Wu" : "馮呱呱", pictureUrl: "https://profile.line-scdn.net/pic-" + url.split("/").pop() });
+  if (url.startsWith("https://profile.line-scdn.net/")) return new Response(new Uint8Array([255, 216, 255, 224, 1, 2, 3]), { status: 200, headers: { "content-type": "image/jpeg" } });
+  if (url.includes("api.openai.com/v1/images")) { imgPrompts.push(body?.prompt || ""); return J({ data: [{ b64_json: "QUJD" }], usage: { input_tokens: 10, output_tokens: 100 } }); }
   if (url.endsWith("/message/reply") || url.endsWith("/message/push")) return J({ sentMessages: (body.messages || []).map(() => ({ id: "s" + (++sentN) })) });
   if (url.includes("api.anthropic.com")) {
     bodies.push(body);
+    if (/請只描述每張照片裡那個人的外觀/.test(JSON.stringify(body.system || ""))) return J({ content: [{ type: "text", text: JSON.stringify([{ i: 1, use: true, look: "短黑髮、黑框眼鏡" }, { i: 2, use: false, look: "" }]) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
+    if (toolTurn && body.tools) { const c = toolTurn; toolTurn = null; return J({ content: c, stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } }); }
     const sys = JSON.stringify(body.system);
     if (body.max_tokens === 600) return J({ content: [{ type: "text", text: typeof gateReply === "string" ? gateReply : JSON.stringify(gateReply) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
     if (/整理一個 LINE 群組/.test(sys)) return J({ content: [{ type: "text", text: JSON.stringify({ members: [{ name: "馮呱呱", gender: "男", role: "朋友" }], relations: "好兄弟", bot_role: "損友" }) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
@@ -190,6 +194,57 @@ await A.kv.set(db, "say:now:Cbroken", "{not json");
 spoken.length = 0;
 await B.pokeTick(env, db, at, speak, async (id, b) => { scripted.push({ id, b }); return true; });
 t(scripted.length === 1 && scripted[0].id === G && scripted[0].b.length === 10 && !(await A.kv.get(db, "say:now:" + G)) && !(await A.kv.get(db, "say:now:Cbroken")), "scripted debate sent once from the tick, bad JSON dropped");
+// 想不完不示弱（Ben 12/22）：損友版換成嗆人的話；主動開口想不完又沒圖就安靜；其他人設照舊
+const envSlow = { ...env, LONG_RUN: "0", AI_BUDGET_MS: "3000" };
+const sendWith = async (e, u, text, chat) => { const ev = { type: "message", source: { type: "group", groupId: chat, userId: u }, message: { type: "text", id: "m" + n, text } };
+  const body = JSON.stringify({ events: [{ webhookEventId: "e" + (n++), replyToken: "rt", timestamp: Date.now(), ...ev }] }); calls = []; bodies = [];
+  await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body, headers: { "x-line-signature": createHmac("sha256", "s").update(body).digest("base64") } }), env: e });
+  return calls.filter(c => c.url.endsWith("/message/reply")).flatMap(c => c.body.messages).map(m => m.text || "").join("\n"); };
+const slow = await sendWith(envSlow, "U_gua", "小孔明，一次幫我查十件事", G);
+t(slow.includes("一題一題來") && !/沒能在時間內想完/.test(slow), "roast persona never says it ran out of time: " + slow);
+const slowPlain = await sendWith(envSlow, "U_gua", "小孔明，一次幫我查十件事", G2);
+t(/沒能在時間內想完/.test(slowPlain), "other personas keep the plain timeout note");
+calls = [];
+await wh.speakUp(envSlow, db, G, "（測試：主動開口想不完）", "（主動出擊）");
+t(!calls.some(c => c.url.endsWith("/message/push")), "proactive timeout stays silent");
+// 一次畫好幾張：同一輪的 draw_image 全部跑完再回（同時畫）
+toolTurn = [1, 2, 3].map(i => ({ type: "tool_use", id: "img" + i, name: "draw_image", input: { prompt: "第" + i + "張" } }));
+reply = "三張給你。";
+await send("U_gua", "小孔明，畫三張圖", G);
+const after = bodies.filter(b => b.tools).pop();
+const results = (after?.messages?.slice(-1)[0]?.content || []).filter(c => c.type === "tool_result");
+t(results.length === 3 && results.map(r => r.tool_use_id).join() === "img1,img2,img3", "three drawings run in one round, in order");
+// 盯人：名單上的人一講話就接，不看冷卻（Ben 12/22：呱呱一開口就嗆爆）
+await A.kv.set(db, "ij:target:Ctarget", JSON.stringify({ names: ["馮呱呱"], until: Date.now() + 3600e3 }));
+const tNow = Date.now();
+const d1t = await B.shouldInterject(env, db, { chatId: "Ctarget", name: "馮呱呱", text: "你就這樣？", ts: tNow });
+const d2t = await B.shouldInterject(env, db, { chatId: "Ctarget", name: "馮呱呱", text: "再來啊", ts: tNow + 5e3 });
+t(d1t?.roast && d1t.kind === "嗆爆" && d2t?.roast, "target is always answered, even 5s apart");
+gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
+t(!(await B.shouldInterject(env, db, { chatId: "Ctarget", name: "Joe", text: "哈哈", ts: tNow + 9e3 })), "others still go through the gate");
+await A.kv.set(db, "ij:target:Ctarget", JSON.stringify({ names: ["馮呱呱"], until: tNow - 1 }));
+t(!(await B.shouldInterject(env, db, { chatId: "Ctarget", name: "馮呱呱", text: "還在嗎", ts: tNow + 60e3 })), "target expires");
+// 全群合照：讀大頭貼的外觀畫進去；拒絕被記錄的人不讀
+for (const [u, nm, opt] of [["U_gua", "馮呱呱", 0], ["U_ben", "Ben Wu", 0], ["U_opt", "不想入鏡", 1]]) sq.prepare("INSERT OR REPLACE INTO line_members(chat_id,user_id,name,optout,updated) VALUES(?,?,?,?,?)").run("Cgp", u, nm, opt, Date.now());
+const IG = await import(R + "/lib/imagegen.js");
+calls = []; imgPrompts = [];
+const gctx = { env: { ...env, OPENAI_API_KEY: "k" }, db, chatId: "Cgp", origin: "https://x.dev" };
+const gph = await IG.groupPhoto(gctx, { scene: "撲克室，大家圍著桌子打德州" });
+t(gph.ok && gctx.cards?.length === 1 && gctx.cards[0].type === "image", "group photo drawn and attached");
+t(imgPrompts.length === 1 && imgPrompts[0].includes("撲克室") && imgPrompts[0].includes("短黑髮、黑框眼鏡") && /adults only/.test(imgPrompts[0]), "looks from profile pictures go into the prompt");
+t(!calls.some(c => c.url.includes("U_opt")), "opted-out member's picture is never read");
+t(gph.from_photo.length === 1 && gph.no_photo.length === 1, "reports who came from a photo");
+// 主動開口走排隊服務：自己簽章排進去，排隊服務送回來（LONG_RUN）才真的講
+const jobs = [], envQ = { ...env, LONG_RUN: undefined, JOBS: { send: async m => { jobs.push(m); } } };
+calls = [];
+t(await wh.speakUp(envQ, db, G, "（測試：排隊開口）", "（主動出擊）") && jobs.length === 1 && !calls.some(c => c.url.endsWith("/message/push")), "proactive speech is queued, not pushed inline");
+reply = "排隊回來，照嗆不誤！";
+calls = [];
+await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body: jobs[0].body, headers: { "x-line-signature": jobs[0].sig, "x-from-queue": "1" } }), env: envQ });
+t(calls.some(c => c.url.endsWith("/message/push") && /排隊回來/.test(JSON.stringify(c.body))), "queued speech is spoken when it comes back from the queue");
+const forged = JSON.stringify({ events: [{ type: "x-speak", webhookEventId: "forged", source: { type: "group", groupId: G }, ask: "亂講" }] });
+const fr = await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body: forged, headers: { "x-line-signature": "bad", "x-from-queue": "1" } }), env: envQ });
+t(fr.status === 401, "a forged speak job is rejected");
 // 推播額度留一份
 await U.checkQuota(env, db, { quota: async () => ({ used: 37, limit: 200 }) }, at);
 t(JSON.parse(await A.kv.get(db, "quota:last")).used === 37, "quota snapshot saved");
