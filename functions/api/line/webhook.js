@@ -690,7 +690,7 @@ async function record(db, chatId, userId, name, text, media, msgId) {
 export async function speakUp(env, db, chatId, ask, logText = "（主動出擊）", origin = "https://taxtools.tw") {
   if (!env.LINE_CHANNEL_TOKEN || !env.ANTHROPIC_API_KEY || !isGroup(chatId)) return false;
   const line = branded(lineClient(env.LINE_CHANNEL_TOKEN), await senderOf(db, chatId));
-  await answer({ env, db, line, ev: {}, chatId, userId: null, userName: "（沒人叫）", origin, chips: undefined }, ask, logText);
+  await answer({ env, db, line, ev: {}, chatId, userId: null, userName: "（沒人叫）", origin, chips: undefined, proactive: true }, ask, logText);
   return true;
 }
 /* 照稿發言（Ben 12/22：分裂成多個角色辯論）：kv「say:now:<群組>」＝[{name, text}]，原文推播、每則可換顯示名稱（LINE 顯示「司馬懿 from 帳號」），
@@ -774,7 +774,7 @@ async function answer(ctx, text, logText, attach) {
     } catch (e) { return send(/讀不了|太大/.test(e.message) ? e.message : "檔案沒讀到，可能已經過期了，再傳一次？"); }
   }
   let out, pending = null, more = false;
-  try { const r = await chat(ctx, content, logText); if (ctx.passive && /^\s*[［\[]略過[］\]]\s*$/.test(r.text || "") && !(ctx.cards || []).length && !r.pending) return; out = r.text + (card && !/雲端備份/.test(tail) ? "" : tail); pending = r.pending; more = !!r.more; }
+  try { const r = await chat(ctx, content, logText); if (ctx.passive && /^\s*[［\[]略過[］\]]\s*$/.test(r.text || "") && !(ctx.cards || []).length && !r.pending) return; if (!ev.replyToken && ctx.timedOut && !(ctx.cards || []).length) return; out = r.text + (card && !/雲端備份/.test(tail) ? "" : tail); pending = r.pending; more = !!r.more; }   // 主動開口想不完又沒圖：不講話，不示弱
   catch (e) {
     console.log("chat error", e.message);
     if (!ev.replyToken) return;   // 主動開口出錯：安靜就好
