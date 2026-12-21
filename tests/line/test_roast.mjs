@@ -174,6 +174,22 @@ await B.pokeTick(env, db, at + 5.5 * 3600e3, speak);
 t(spoken.length === 2, "pokes again after someone spoke and it went quiet");
 await B.pokeTick(env, db, at + 10 * 3600e3, speak);
 t(spoken.length === 2, "at most 2 pokes a day, none before 10am");
+// 照稿發言：多角色辯論，每則換顯示名稱，超過 5 則分兩次推，整段寫進對話紀錄
+const roles = ["司馬懿", "周瑜", "曹操", "魏延", "馬謖", "阿斗", "王朗的鬼魂"].map((name, i) => ({ name, text: `反方第${i + 1}位：${name}嗆你` }));
+const script = [{ text: "辯論開始" }, ...roles, { name: "孔明（正方）", text: "正方結辯" }, { text: "結論：先看規則" }];
+calls = [];
+t(await wh.sayVerbatim(env, db, G, script, "（照稿）"), "sayVerbatim runs");
+const vp = calls.filter(c => c.url.endsWith("/message/push"));
+t(vp.length === 2 && vp[0].body.messages.length === 5 && vp[1].body.messages.length === 5, "10 bubbles go out as 5 + 5");
+t(vp[0].body.messages[1].sender?.name === "司馬懿" && vp[1].body.messages[3].sender?.name === "孔明（正方）" && vp[0].body.messages[1].text.includes("嗆你"), "each role keeps its own display name");
+const hist = sq.prepare("SELECT text FROM line_history WHERE chat_id=? AND role='assistant' ORDER BY id DESC LIMIT 1").get(G);
+t(hist && hist.text.includes("【王朗的鬼魂】") && hist.text.includes("結論：先看規則"), "the whole script is remembered");
+const scripted = [];
+await A.kv.set(db, "say:now:" + G, JSON.stringify(script));
+await A.kv.set(db, "say:now:Cbroken", "{not json");
+spoken.length = 0;
+await B.pokeTick(env, db, at, speak, async (id, b) => { scripted.push({ id, b }); return true; });
+t(scripted.length === 1 && scripted[0].id === G && scripted[0].b.length === 10 && !(await A.kv.get(db, "say:now:" + G)) && !(await A.kv.get(db, "say:now:Cbroken")), "scripted debate sent once from the tick, bad JSON dropped");
 // 推播額度留一份
 await U.checkQuota(env, db, { quota: async () => ({ used: 37, limit: 200 }) }, at);
 t(JSON.parse(await A.kv.get(db, "quota:last")).used === 37, "quota snapshot saved");
