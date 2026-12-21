@@ -82,6 +82,22 @@ const mr = await A.runTool({ env, db, chatId: "C1", userId: "Uadm", isAdmin: tru
 t(mr.ok && mr.scope === "這個聊天室", "meme memory stays in group");
 const mg = await A.runTool({ env, db, chatId: "C1", userId: "Uadm", isAdmin: true }, "remember", { text: "回覆用繁體中文" });
 t(mg.ok && mg.scope === "所有群組", "admin memory still global");
+// 小孔明：群組換顯示名稱／頭像（回覆、推播都套用），叫「小孔明」「孔明」也算在叫它
+await A.kv.set(db, "sender:C9", JSON.stringify({ name: "小孔明", iconUrl: "https://taxtools.tw/assets/kongming.png" }));
+const snd = await L.senderOf(db, "C9");
+t(snd && snd.name === "小孔明" && /kongming\.png$/.test(snd.iconUrl) && !(await L.senderOf(db, "C1")), "sender lookup");
+let rep = null;
+await L.branded({ reply: async (tok, msgs) => { rep = msgs; } }, snd).reply("tok", [L.textMessage("亮來也")]);
+t(rep && rep[0].sender?.name === "小孔明" && rep[0].text === "亮來也", "branded reply");
+L.lineHooks.senderFor = to => L.senderOf(db, to);
+await L.lineClient("x").push("C9", [L.textMessage("推播")]);
+t(pushes.at(-1)?.messages?.[0]?.sender?.iconUrl === "https://taxtools.tw/assets/kongming.png", "branded push");
+await L.lineClient("x").push("C1", [L.textMessage("一般群組")]);
+t(!pushes.at(-1)?.messages?.[0]?.sender, "other groups keep the normal name");
+L.lineHooks.senderFor = null;
+const AD = await import(R + "/lib/address.js");
+t(AD.callsName("小孔明，幫我查天氣") && AD.callsName("孔明 你說呢") && !AD.callsName("孔明真的很聰明") && AD.stripName("小孔明，幫我算命") === "幫我算命", "calls 小孔明");
+t(zr.includes("小孔明") && zr.includes("主公沒批預算") && zr.includes("不能假裝做了") && zr.includes("不扯到他們的老婆"), "roast persona v2");
 await A.kv.set(db, "ij:style:C1", "");
 await A.kv.set(db, "ij:off:C1", "1");
 t(!(await B.interjectOn(db, "C1")), "off switch");
