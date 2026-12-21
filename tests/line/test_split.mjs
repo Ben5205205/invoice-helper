@@ -41,6 +41,7 @@ const env = { DB: db, LINE_CHANNEL_TOKEN: "t", LINE_CHANNEL_SECRET: "s", ANTHROP
 const wh = await import(R + "/functions/api/line/webhook.js");
 const S = await import(R + "/lib/split.js");
 const G = "Cbar";
+sq.prepare("INSERT INTO line_kv VALUES('persona:Cbar','yingying')").run();   // 功能表只在非孔明個性的群組亮
 sq.prepare("INSERT INTO line_kv VALUES('name:Cbar','應酬群')").run(); sq.prepare(`INSERT INTO line_kv VALUES('admins','["U_ben"]')`).run();
 let n = 0;
 const send = async ev => { const body = JSON.stringify({ events: [{ webhookEventId: "e" + (n++), replyToken: "rt", ...ev }] }); calls.length = 0;
