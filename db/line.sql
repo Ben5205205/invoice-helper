@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS line_usage (                                         
   recipients INTEGER DEFAULT 0, usd REAL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS line_usage_month ON line_usage(month, kind);
 CREATE TABLE IF NOT EXISTS line_reports (month TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL);   -- 每月開銷報表
+CREATE TABLE IF NOT EXISTS line_images (id TEXT PRIMARY KEY, chat_id TEXT, b64 TEXT NOT NULL, created INTEGER NOT NULL);   -- 小孔明畫的圖（base64 JPEG），/api/line/img?id= 拿圖，保留 30 天
 CREATE TABLE IF NOT EXISTS line_memory (                                                 -- 大家教小助理的事：chat_id 空＝所有群組（管理員教的），有值＝只用在那個聊天室
   id TEXT PRIMARY KEY, text TEXT NOT NULL, created_by TEXT, created INTEGER NOT NULL, updated INTEGER NOT NULL, chat_id TEXT);
 -- 舊資料庫補欄位（2026-10-27 已在正式環境執行）：ALTER TABLE line_memory ADD COLUMN chat_id TEXT;
