@@ -102,6 +102,7 @@ await L.lineClient("x").push("C1", [L.textMessage("小幫手報到")]);
 t(pushes.at(-1)?.messages?.[0]?.text === "小孔明報到", "push uses new name");
 const AD = await import(R + "/lib/address.js");
 t(AD.callsName("小孔明，幫我查天氣") && AD.callsName("孔明 你說呢") && !AD.callsName("孔明真的很聰明") && AD.stripName("小孔明，幫我算命") === "幫我算命", "calls 小孔明");
+t(zr.includes("未成年一律不碰") && /未成年/.test(gates.find(g => /惡搞群/.test(g)) || ""), "minors off-limits");
 t(zr.includes("小孔明") && zr.includes("主公沒批預算") && zr.includes("不能假裝做了") && zr.includes("不扯到他們的老婆"), "roast persona v2");
 await A.kv.set(db, "ij:style:C1", "");
 await A.kv.set(db, "ij:off:C1", "1");
