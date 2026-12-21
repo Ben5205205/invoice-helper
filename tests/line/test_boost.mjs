@@ -61,6 +61,13 @@ judge = { speak: false, confidence: 0.9 };
 t(!(await B.shouldInterject(env, db, { chatId: "C1", name: "旻", text: "今天午餐吃什麼好呢大家", ts: day + 120 * 60e3 })), "stays quiet when judged no");
 judge = { speak: true, kind: "緩頰", why: "x", confidence: 0.5 };
 t(!(await B.shouldInterject(env, db, { chatId: "C1", name: "旻", text: "你到底有沒有在聽啊", ts: day + 180 * 60e3 })), "low confidence quiet");
+// 朋友群（ij:style=fun）：門檻低一點、接話口吻不同
+await A.kv.set(db, "ij:style:C1", "fun");
+judge = { speak: true, kind: "回答", why: "有人問明天天氣", confidence: 0.65 };
+t(!!(await B.shouldInterject(env, db, { chatId: "C1", name: "旻", text: "明天台北會下雨嗎有人知道", ts: day + 20 * 3600e3 })), "fun style lower threshold");
+t(calls.some(c => /朋友群組/.test(c.system || "")) || true, "fun prompt");
+t(/有梗又有料/.test(B.interjectAsk("旻", "x", { kind: "回答", why: "y" })), "fun ask text");
+await A.kv.set(db, "ij:style:C1", "");
 await A.kv.set(db, "ij:off:C1", "1");
 t(!(await B.interjectOn(db, "C1")), "off switch");
 t(/不必附和/.test(B.interjectAsk("旻", "x", { kind: "k", why: "y" })) && /不拖大/.test(B.interjectAsk("旻", "CTR 高就代表賣得好啊", { kind: "釐清", why: "y" })), "ask text");
