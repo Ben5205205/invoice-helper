@@ -24,7 +24,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (url.includes("api.anthropic.com")) {
     bodies.push(body);
     const sys = JSON.stringify(body.system);
-    if (body.max_tokens === 200) return J({ content: [{ type: "text", text: JSON.stringify(gateReply) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
+    if (body.max_tokens === 600) return J({ content: [{ type: "text", text: typeof gateReply === "string" ? gateReply : JSON.stringify(gateReply) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
     if (/整理一個 LINE 群組/.test(sys)) return J({ content: [{ type: "text", text: JSON.stringify({ members: [{ name: "馮呱呱", gender: "男", role: "朋友" }], relations: "好兄弟", bot_role: "損友" }) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
     return J({ content: [{ type: "text", text: body.tools ? reply : "好的" }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
   }
@@ -75,7 +75,7 @@ t(/^\d{1,2}\/\d{1,2} 老喬｜又遲到$/m.test(B.roastList(await B.usedRoasts(d
 await A.kv.set(db, "ij:style:" + G, "roast");
 bodies = [];
 await B.shouldInterject(env, db, { chatId: G, name: "馮呱呱", text: "我今天打牌又輸了啦幹", ts: Date.now() });
-const gate = bodies.find(b => b.max_tokens === 200);
+const gate = bodies.find(b => b.max_tokens === 600);
 t(gate && /同一個點只虧一次/.test(sysOf(gate)) && sysOf(gate).includes("你最近已經虧過的點：老喬｜又遲到、呱呱 | 打牌又輸光"), "gate knows used points");
 t(/虧過的點不要再拿來虧/.test(B.interjectAsk("馮呱呱", "x", { roast: true, kind: "吐槽", why: "y" })), "interjection asks for new angle");
 t(A.groupPersona("zhuge", "Ben", false).includes("調侃人也要求新"), "work persona avoids repeats too");
@@ -108,7 +108,7 @@ t(ms.some(m => m.type === "flex" || /小孔明|小幫手/.test(m.text || "")), "
 // 沒設插話方式的群組：個性是孔明就用嘴賤插話；嗆要有料
 bodies = [];
 await B.shouldInterject(env, db, { chatId: "Cnew2", name: "阿明", text: "地球是平的啦你們都被騙了", ts: Date.now() });
-const g2 = bodies.find(b => b.max_tokens === 200);
+const g2 = bodies.find(b => b.max_tokens === 600);
 t(g2 && /嘴最賤/.test(sysOf(g2)) && /沒料就不接/.test(sysOf(g2)) && /講正事/.test(sysOf(g2)), "default interjection is roast, with substance");
 t(/言之有物/.test(B.interjectAsk("阿明", "x", { roast: true, kind: "吐槽", why: "y" })), "roast interjection has substance");
 // 預算上限可以從 kv 調（Ben：不在乎費用）；超過上限才停插話、讀檔
@@ -130,11 +130,18 @@ t(!(await B.interjectOn(db, "Cvend")) && (await B.interjectOn(db, "Cfriends")), 
 gateReply = { speak: true, kind: "吐槽", why: "有人在講亮", confidence: 0.4 };
 bodies = []; const t0 = Date.now();
 const d1 = await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "變態", ts: t0 });
-const gp = bodies.find(b => b.max_tokens === 200);
+const gp = bodies.find(b => b.max_tokens === 600);
 t(d1 && d1.roast && /主動出擊/.test(sysOf(gp)) && /有人在講你/.test(sysOf(gp)) && !/寧可少講一點/.test(sysOf(gp)), "roast pounces on short lines at low confidence");
 t(!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "他好像會偷看我們的訊息", ts: t0 + 20e3 })), "45s gap between interjections");
 t(!!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "他好像會偷看我們的訊息", ts: t0 + 50e3 })), "can interject again after 45s");
 await A.kv.set(db, "ij:style:Cfun", "fun");
 t(!(await B.shouldInterject(env, db, { chatId: "Cfun", name: "Joe", text: "今天天氣真的很好耶", ts: t0 })), "fun style keeps the higher bar");
+// 判斷結果被截斷（沒有結尾的 }）也照樣插話；之前三分之一的判斷因為這樣作廢
+gateReply = '{"speak":true,"confidence":0.8,"kind":"吐槽","why":"Ian 說訊息被看光，亮要嗆他那些訊息根本沒營養，看了還傷眼';
+bodies = [];
+const d3 = await B.shouldInterject(env, db, { chatId: "Ctrunc", name: "李柏毅 Ian Lee", text: "我們毫無營養的訊息已經被看光了", ts: Date.now() });
+const g3 = bodies.find(b => b.max_tokens === 600);
+t(d3 && d3.roast && /沒營養/.test(d3.why) && g3 && /偷看、監視/.test(sysOf(g3)) && String(g3.system).includes('"confidence":0到1,"kind"'), "truncated gate answer still counts");
+t(B.gateJSON('{"speak":false,"confidence":0.9}').speak === false && B.gateJSON('前言 {"speak":true,"confidence":0.5,"kind":"吐槽","why":"x"} 後記').confidence === 0.5, "gate JSON parse");
 gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
 console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
