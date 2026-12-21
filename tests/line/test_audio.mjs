@@ -120,7 +120,7 @@ r = await pb(no2); t(r === "好，不設提醒。" && claudeSeen.length === 0, "
 r = await pb(yes2); t(/設好了/.test(r), "no first, then yes works: " + r);
 gasMode = "old";
 r = await send({ type: "message", source: { type: "user", userId: "U_amy" }, message: { type: "audio", id: "B3", duration: 60000 } });
-t(/Apps Script 要更新/.test(r) && JSON.stringify(lastMsgs.at(-1)).includes("留在小幫手"), "no-doc card variant");
+t(/Apps Script 要更新/.test(r) && /留在(小幫手|小孔明)/.test(JSON.stringify(lastMsgs.at(-1))), "no-doc card variant");
 gasMode = "ok";
 // 卡片欄位長度
 const labels = JSON.stringify(card).match(/"label":"[^"]*"/g); t(labels.every(l => l.length - 10 <= 20), "labels ≤20");
