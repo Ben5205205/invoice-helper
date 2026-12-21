@@ -2,7 +2,7 @@
 // 先回 200 給 LINE，再在背景處理；所有回覆都用回覆權杖（不計每月則數）。
 import { vendorReply } from "../../../lib/orders.js";
 import { toBlocks } from "../../../lib/files.js";
-import { verifySignature, lineClient, lineHooks, quoting, textMessage, say, postback, meetingCard, docCard, groupPicker, helpCard } from "../../../lib/line.js";
+import { verifySignature, lineClient, lineHooks, quoting, branded, senderOf, textMessage, say, postback, meetingCard, docCard, groupPicker, helpCard } from "../../../lib/line.js";
 import { watchCommit, settleCommit } from "../../../lib/commit.js";
 import { splitOn, splitMode, looksLikeBill, startSplit, askMessages, openSplit, splitPostback, splitToken, formLink, sameBill, redoMessages, replyCard, doneElsewhere, elsewhereMessages, elsewhereAfterRead, combineCmd, combinedForChat, elsewhereArrive, noteImage, noteImages, markImage, decideBurst, burstMessages, flushBurst, pickMessages, quoteBill, billLabel, rememberQuote } from "../../../lib/split.js";
 import { chat, member, isGroup, kv, rid, rememberSent, quotedBot, when, applyGroupPick, todoText, completeByText, KEEP_DAYS, HELP_GROUP, HELP_USER, JOIN_NOTICE } from "../../../lib/assistant.js";
@@ -46,6 +46,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
   // 有排隊服務（Cloudflare Queues）時：先排隊、立刻回 LINE；排隊服務再把同一包（含 LINE 簽章）送回來，
   // 這時連線會一直開著，可以慢慢想（最多 15 分鐘），不受「回覆後只剩 30 秒」的限制。
   lineHooks.sent = (res, msgs) => rememberSent(env.DB, res, msgs);   // 小幫手傳出的每則訊息都記下來，之後被引用才看得到
+  lineHooks.senderFor = to => senderOf(env.DB, to);   // 有換名字的群組（例如「小孔明」），推播也用新名字
   const fromQueue = request.headers.get("x-from-queue") === "1";
   // 照片一收到就先記下來（排隊處理是一張一張來的，這樣才知道「同一批貼了幾張」）
   if (bot === "main") await noteImages(env.DB, events).catch(() => {});
@@ -69,7 +70,9 @@ export async function forgetChat(db, chatId) {
 
 async function handle(env, ev, origin) {
   const db = env.DB, src0 = ev.source || {};
-  const line = quoting(lineClient(env.LINE_CHANNEL_TOKEN), ev, db, src0.groupId || src0.roomId || src0.userId);   // 中間有別的訊息插進來才引用對方那則
+  const chat0 = src0.groupId || src0.roomId || src0.userId;
+  // 中間有別的訊息插進來才引用對方那則；有換名字的群組，回覆用新名字
+  const line = branded(quoting(lineClient(env.LINE_CHANNEL_TOKEN), ev, db, chat0), await senderOf(db, chat0));
   if (ev.webhookEventId) {
     const r = await db.prepare("INSERT OR IGNORE INTO line_events(id,ts) VALUES(?,?)").bind(ev.webhookEventId, Date.now()).run();
     if ((r.meta?.changes ?? 1) === 0) return;
@@ -99,12 +102,13 @@ async function handle(env, ev, origin) {
       if (n) await kv.set(db, "name:" + chatId, n);
       // Ben 事先交代好的群組設定（照群組名稱）：一進群組就套用，例如全開模式、愛聊天的插話方式
       const pre = n ? await kv.json(db, "autoset:" + n.replace(/\s+/g, ""), null) : null;
-      if (pre && typeof pre === "object") for (const [k, v] of Object.entries(pre)) if (/^(boost|ij:style|ij:off|persona|talkall|split:on|roster:on)$/.test(k)) await kv.set(db, k + ":" + chatId, String(v));
-      // 進群組只打招呼，不介紹功能
-      return ev.replyToken ? reply(pickGreet(JOIN_GREETS)) : null;
+      if (pre && typeof pre === "object") for (const [k, v] of Object.entries(pre)) if (/^(boost|ij:style|ij:off|persona|talkall|split:on|roster:on|sender)$/.test(k)) await kv.set(db, k + ":" + chatId, typeof v === "string" ? v : JSON.stringify(v));
+      // 進群組只打招呼，不介紹功能；事先設好名字（例如「小孔明」）和開場白的群組，用新名字講開場白
+      if (!ev.replyToken) return null;
+      return branded(line, await senderOf(db, chatId)).reply(ev.replyToken, [textMessage(pre?.greet ? String(pre.greet) : pickGreet(JOIN_GREETS), chips)]).catch(e => console.log("reply failed", e.message));
     }
     case "leave": return forgetChat(db, chatId);
-    case "memberJoined": return reply(pickGreet(WELCOME_GREETS));
+    case "memberJoined": { const s = await senderOf(db, chatId); return reply(s ? pickGreet(WELCOME_GREETS).replace(/小幫手/g, s.name) : pickGreet(WELCOME_GREETS)); }
     case "memberLeft":
       for (const m of ev.left?.members || []) await db.prepare("DELETE FROM line_members WHERE chat_id=? AND user_id=?").bind(chatId, m.userId).run();
       return;
@@ -198,8 +202,8 @@ async function handle(env, ev, origin) {
   let text = raw;
   for (const m of [...self].sort((a, b) => b.index - a.index)) text = text.slice(0, m.index) + text.slice(m.index + m.length);
   // 電腦版 LINE 常常 @ 不到官方帳號：打字寫「@小幫手」也算在叫它（真正的 @ 已經在上面拿掉了）
-  const typedAt = /[@＠]\s?小幫手/.test(text);
-  if (typedAt) text = text.replace(/[@＠]\s?小幫手/g, "");
+  const typedAt = /[@＠]\s?(小幫手|小孔明|孔明)/.test(text);
+  if (typedAt) text = text.replace(/[@＠]\s?(小幫手|小孔明|孔明)/g, "");
   text = text.trim();
   const command = text.startsWith("/") || text.startsWith("／") ? text.replace(/^[/／]\s*/, "") : null;
   let addressed = !group || priv || self.length > 0 || typedAt || command !== null;   // @小幫手、按鈕送出的「/」指令；下面再判斷沒 @ 但是在跟它說話的
@@ -251,7 +255,8 @@ async function handle(env, ev, origin) {
 
   // ---- 快速指令（不用 AI、不計費）----
   const c = command ?? text;
-  if (/^(說明|help|怎麼用|使用說明|你會什麼|你會做什麼|功能|\?|？)$/i.test(c))
+  // 孔明損友版的群組：不亮功能表，讓它自己用角色的口吻打太極（Ben：不要讓大家知道它會做什麼、不會做什麼）
+  if (/^(說明|help|怎麼用|使用說明|你會什麼|你會做什麼|功能|\?|？)$/i.test(c) && (await kv.get(db, "persona:" + chatId)) !== "zhugeroast")
     return ev.replyToken ? line.reply(ev.replyToken, [helpCard(group, { keepDays: KEEP_DAYS, split: group && (await splitOn(db, chatId)) })]).catch(() => reply(group ? HELP_GROUP : HELP_USER)) : null;
   if (/^(店家(清單|列表|資料)|所有店家|有哪些店[?？]?)$/.test(c)) return reply(await storeListText(db));
   if (combineCmd(c) && ev.replyToken) { const cc = await combinedForChat(db, chatId, origin).catch(() => null); if (cc) return line.reply(ev.replyToken, [cc]).catch(e => console.log("combine", e.message)); }
