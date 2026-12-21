@@ -111,6 +111,7 @@ export async function onRequestPost({ request, env }) {
     await db.prepare(`DELETE FROM line_msgs WHERE ts<? AND ${keepPriv}`).bind(now - KEEP_DAYS * 864e5).run();
     await db.prepare(`DELETE FROM line_history WHERE ts<? AND ${keepPriv}`).bind(now - KEEP_DAYS * 864e5).run();
     await db.prepare("DELETE FROM line_events WHERE ts<?").bind(now - 7 * 864e5).run();
+    await db.prepare("DELETE FROM line_images WHERE created<?").bind(now - KEEP_DAYS * 864e5).run().catch(() => {});   // 小孔明畫的圖留 30 天
     await db.prepare("DELETE FROM line_reminders WHERE status!='open' AND created<?").bind(now - 90 * 864e5).run();
     await db.prepare("DELETE FROM line_kv WHERE k LIKE 'ai:%' AND k<?").bind("ai:" + ymd(now - 7 * 864e5)).run();
     await cleanupTranscripts(db, now).catch(e => console.log("tx cleanup", e.message));
