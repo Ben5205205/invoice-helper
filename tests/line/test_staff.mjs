@@ -91,7 +91,7 @@ t(sq.prepare("SELECT COUNT(*) n FROM line_rites WHERE name='冬至祈福法會'"
 plan = null; await say("U_q", "隨便問問", true);
 t(claudeBodies.some(b => (b.tools || []).some(x => x.name === "staff_card")), "staff tools offered");
 // 8. 群組個性：開了才有，只對老闆微撩
-sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("persona:" + G, "charm");
+sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("persona:" + G, "yingying");
 extract = {}; await say("U_ben", "誰最快", true);
 const sys = JSON.stringify(claudeBodies.find(b => !/排班秘書/.test(JSON.stringify(b.system)))?.system || "");
 t(/像盈盈對令狐沖/.test(sys) && /女性：溫和得體/.test(sys) && /已排的班：.*陳小明/.test(sys) && /工作表現：.*陳小明 每小時 300/.test(sys), "persona + staff data in prompt");
