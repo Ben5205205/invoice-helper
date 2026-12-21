@@ -97,6 +97,9 @@ async function handle(env, ev, origin) {
       }
       const n = await line.groupName(chatId);
       if (n) await kv.set(db, "name:" + chatId, n);
+      // Ben 事先交代好的群組設定（照群組名稱）：一進群組就套用，例如全開模式、愛聊天的插話方式
+      const pre = n ? await kv.json(db, "autoset:" + n.replace(/\s+/g, ""), null) : null;
+      if (pre && typeof pre === "object") for (const [k, v] of Object.entries(pre)) if (/^(boost|ij:style|ij:off|persona|talkall|split:on|roster:on)$/.test(k)) await kv.set(db, k + ":" + chatId, String(v));
       // 進群組只打招呼，不介紹功能
       return ev.replyToken ? reply(pickGreet(JOIN_GREETS)) : null;
     }
