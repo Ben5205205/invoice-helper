@@ -112,4 +112,31 @@ t(/不必附和/.test(B.interjectAsk("旻", "x", { kind: "k", why: "y" })) && /�
 t(A.groupPersona("zhouyu", "Ben", false).includes("美周郎"), "zhouyu persona");
 t(A.groupPersona("zhuge", "Ben", false).includes("當仁不讓") && !A.groupPersona("zhuge", "Ben", false).includes("勿以惡小"), "zhuge persona");
 t(A.groupPersona("dongpo", "Ben", false).includes("不合時宜") && A.groupPersona("dongpo", "Ben", false).includes("東家（Ben）"), "dongpo persona");
+// 小孔明畫圖：OpenAI 生圖 → 存 D1 → 圖片網址跟回覆一起貼；被擋、模型不能用就換下一個、權限問題通知管理員、一天上限
+const prevFetch = globalThis.fetch; const imgCalls = []; let imgMode = "ok";
+globalThis.fetch = async (url, init) => {
+  if (String(url).includes("api.openai.com/v1/images")) {
+    const b = JSON.parse(init.body); imgCalls.push(b);
+    if (imgMode === "blocked") return new Response(JSON.stringify({ error: { code: "moderation_blocked", message: "Your request was rejected by the safety system." } }), { status: 400 });
+    if (imgMode === "fallback" && b.model === "gpt-image-2.6-flare") return new Response(JSON.stringify({ error: { code: "model_not_found", message: "The model does not exist" } }), { status: 404 });
+    if (imgMode === "forbidden") return new Response(JSON.stringify({ error: { message: "Your organization must be verified to use this model." } }), { status: 403 });
+    return new Response(JSON.stringify({ data: [{ b64_json: "/9j/AAA=" }], usage: { input_tokens: 50, input_tokens_details: { text_tokens: 50, image_tokens: 0 }, output_tokens: 1400 } }));
+  }
+  return prevFetch(url, init);
+};
+const ictx = { env: { ...env, OPENAI_API_KEY: "k" }, db, chatId: "C1", userId: "U1", origin: "https://taxtools.tw" };
+const ir = await A.runTool(ictx, "draw_image", { prompt: "孔明拿羽扇在賭場收米", shape: "landscape" });
+const img = (ictx.cards || [])[0];
+t(ir.ok && img?.type === "image" && /^https:\/\/taxtools\.tw\/api\/line\/img\?id=[0-9a-f]{20}$/.test(img.originalContentUrl) && imgCalls.at(-1).size === "1536x1024" && imgCalls.at(-1).moderation === "low" && imgCalls.at(-1).model === "gpt-image-2.6-flare", "draws and attaches image");
+const IMG = await import(R + "/functions/api/line/img.js");
+const iresp = await IMG.onRequestGet({ request: new Request(img.originalContentUrl), env: { DB: db } });
+t(iresp.status === 200 && iresp.headers.get("content-type") === "image/jpeg" && (await iresp.arrayBuffer()).byteLength > 0, "serves image");
+t((await IMG.onRequestGet({ request: new Request("https://taxtools.tw/api/line/img?id=zzz"), env: { DB: db } })).status === 404, "bad image id is 404");
+t(Number(await A.kv.get(db, "img:n:C1:" + A.ymd(Date.now()))) === 1, "image daily count");
+imgMode = "blocked"; t((await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "x" })).blocked, "blocked by safety check");
+imgMode = "fallback"; t((await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "x" })).ok && imgCalls.at(-1).model === "gpt-image-2.5-flare", "falls back to an older image model");
+imgMode = "forbidden"; t(/通知管理員/.test((await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "x" })).error || ""), "permission problem tells admin");
+await A.kv.set(db, "img:max", "2"); imgMode = "ok"; t(/上限/.test((await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "x" })).error || ""), "image daily cap");
+t(A.groupPersona("zhugeroast", "Ben", false).includes("draw_image") && A.groupPersona("zhugeroast", "Ben", false).includes("不畫成性感"), "persona drawing rules");
+globalThis.fetch = prevFetch;
 console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
