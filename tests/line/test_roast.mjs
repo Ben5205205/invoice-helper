@@ -80,4 +80,11 @@ t(/虧過的點不要再拿來虧/.test(B.interjectAsk("馮呱呱", "x", { roast
 t(A.groupPersona("zhuge", "Ben", false).includes("調侃人也要求新"), "work persona avoids repeats too");
 const zr = A.groupPersona("zhugeroast", "Ben", false);
 t(zr.includes("「從未見過如此厚顏無恥之人」") && zr.includes("不要每則都用「某某，」開頭") && zr.includes("打太極") && zr.includes("在主公的其他群組做什麼"), "no stock lines, no listing abilities");
+// 工作群的孔明：不談廣告、不撩女同事；其餘跟工作版孔明一樣
+const zw = A.groupPersona("zhugework", "Ben", false), zg = A.groupPersona("zhuge", "Ben", false);
+t(zw.includes("你就是諸葛亮") && zw.includes("跟男同事一樣真心敬重") && !/撩撥|愛慕|情話或/.test(zw) && !zw.includes("廣告") && zw.includes("排班＝調兵遣將") && zg.includes("小小撩撥"), "work-group zhuge variant");
+sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("persona:Cwork", "zhugework");
+reply = "好。";
+await send("U_ben", "小孔明，明天誰到？", "Cwork");
+t(sysOf(chatted()).includes("跟男同事一樣真心敬重") && !sysOf(chatted()).includes("小小撩撥"), "work-group persona used");
 console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
