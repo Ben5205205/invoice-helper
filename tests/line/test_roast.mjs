@@ -56,6 +56,7 @@ ms = await send("U_gua", "小孔明，再來啊");
 t(/你最近已經拿來虧過人的點/.test(sysOf(chatted())) && sysOf(chatted()).includes("呱呱｜打牌又輸光") && /這些點都用過了/.test(sysOf(chatted())), "used points in prompt");
 // 沒設損友版的群組：不放這段
 await B.noteRoasts(db, G2, ["某人｜某件事"]);
+sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("persona:" + G2, "zhuge");
 reply = "好的。";
 await send("U_ben", "小孔明，幫我想一下", G2);
 t(chatted() && !/你最近已經拿來虧過人的點/.test(sysOf(chatted())), "other personas unaffected");
@@ -87,4 +88,27 @@ sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("persona:Cwork", "zhugework");
 reply = "好。";
 await send("U_ben", "小孔明，明天誰到？", "Cwork");
 t(sysOf(chatted()).includes("跟男同事一樣真心敬重") && !sysOf(chatted()).includes("小小撩撥"), "work-group persona used");
+// 預設個性（Ben 12/21）：沒設定的群組、新群組一律孔明損友版；黃腔只在標記全是男生的群
+t(A.personaOf(null) === "zhugeroast" && A.personaOf("charm") === "zhugeroast" && A.personaOf("off") === "off" && A.personaOf("zhuge") === "zhuge", "default persona is roast");
+reply = "好。";
+await send("U_ben", "小孔明，在嗎", "Cnew");
+t(/你就是諸葛亮/.test(sysOf(chatted())) && /言之有物/.test(sysOf(chatted())) && /不開黃腔/.test(sysOf(chatted())) && !/這群全是男生/.test(sysOf(chatted())), "new group gets roast persona, no dirty jokes");
+sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("men:" + G, "1");
+await send("U_gua", "小孔明，在嗎");
+t(/這群全是男生/.test(sysOf(chatted())) && !/不開黃腔/.test(sysOf(chatted())), "all-male group keeps dirty jokes");
+// 功能表：孔明群組不亮（打太極）；私訊管理員照樣有
+ms = await send("U_ben", "說明", "Cnew");
+t(!ms.some(m => m.type === "flex"), "no feature menu in roast group");
+const dm = async (u, text) => { const ev = { type: "message", source: { type: "user", userId: u }, message: { type: "text", id: "m" + n, text } };
+  const body = JSON.stringify({ events: [{ webhookEventId: "e" + (n++), replyToken: "rt", timestamp: Date.now(), ...ev }] }); calls = [];
+  await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body, headers: { "x-line-signature": createHmac("sha256", "s").update(body).digest("base64"), "x-from-queue": "1" } }), env });
+  return calls.filter(c => c.url.endsWith("/message/reply")).flatMap(c => c.body.messages); };
+ms = await dm("U_ben", "說明");
+t(ms.some(m => m.type === "flex" || /小孔明|小幫手/.test(m.text || "")), "admin DM still gets the menu");
+// 沒設插話方式的群組：個性是孔明就用嘴賤插話；嗆要有料
+bodies = [];
+await B.shouldInterject(env, db, { chatId: "Cnew2", name: "阿明", text: "地球是平的啦你們都被騙了", ts: Date.now() });
+const g2 = bodies.find(b => b.max_tokens === 200);
+t(g2 && /嘴最賤/.test(sysOf(g2)) && /沒料就不接/.test(sysOf(g2)) && /講正事/.test(sysOf(g2)), "default interjection is roast, with substance");
+t(/言之有物/.test(B.interjectAsk("阿明", "x", { roast: true, kind: "吐槽", why: "y" })), "roast interjection has substance");
 console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
