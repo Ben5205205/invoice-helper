@@ -2,7 +2,7 @@
 // 先回 200 給 LINE，再在背景處理；所有回覆都用回覆權杖（不計每月則數）。
 import { vendorReply } from "../../../lib/orders.js";
 import { toBlocks } from "../../../lib/files.js";
-import { verifySignature, lineClient, lineHooks, quoting, branded, senderOf, textMessage, say, postback, meetingCard, docCard, groupPicker, helpCard } from "../../../lib/line.js";
+import { verifySignature, signBody, lineClient, lineHooks, quoting, branded, senderOf, textMessage, say, postback, meetingCard, docCard, groupPicker, helpCard } from "../../../lib/line.js";
 import { watchCommit, settleCommit } from "../../../lib/commit.js";
 import { splitOn, splitMode, looksLikeBill, startSplit, askMessages, openSplit, splitPostback, splitToken, formLink, sameBill, redoMessages, replyCard, doneElsewhere, elsewhereMessages, elsewhereAfterRead, combineCmd, combinedForChat, elsewhereArrive, noteImage, noteImages, markImage, decideBurst, burstMessages, flushBurst, pickMessages, quoteBill, billLabel, rememberQuote } from "../../../lib/split.js";
 import { chat, member, isGroup, kv, rid, personaOf, rememberSent, quotedBot, when, applyGroupPick, todoText, completeByText, KEEP_DAYS, HELP_GROUP, HELP_USER, JOIN_NOTICE } from "../../../lib/assistant.js";
@@ -88,6 +88,9 @@ async function handle(env, ev, origin) {
   const reply = (text, quick = chips) => ev.replyToken ? line.reply(ev.replyToken, [textMessage(text, quick)]).catch(e => console.log("reply failed", e.message)) : null;
 
   switch (ev.type) {
+    case "x-speak":   // 主站自己排進隊伍的主動開口（只有主站簽得出這個簽章）
+      if (group && env.LONG_RUN === "1") await speakUp(env, db, chatId, String(ev.ask || ""), String(ev.logText || "（主動出擊）"), origin);
+      return;
     case "join": {
       // 只有 Ben（管理員）在的群組才留下：LINE 不會告訴我們是誰邀請的，所以看管理員在不在群組裡
       const adms = await admins(db);
@@ -689,6 +692,11 @@ async function record(db, chatId, userId, name, text, media, msgId) {
 /* 沒人觸發、小孔明自己開口（主動出擊、補嗆）：沒有回覆權杖，直接推播（Ben 12/22：費用不重要，直接發） */
 export async function speakUp(env, db, chatId, ask, logText = "（主動出擊）", origin = "https://taxtools.tw") {
   if (!env.LINE_CHANNEL_TOKEN || !env.ANTHROPIC_API_KEY || !isGroup(chatId)) return false;
+  // 有排隊服務：排進去在那邊跑（可以想很久，畫合照、好幾張圖都來得及）；排隊服務送回來時 LONG_RUN=1，就直接講
+  if (env.JOBS && env.LONG_RUN !== "1" && env.LINE_CHANNEL_SECRET) {
+    const body = JSON.stringify({ events: [{ type: "x-speak", webhookEventId: "speak-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8), timestamp: Date.now(), source: { type: "group", groupId: chatId }, ask, logText }] });
+    try { await env.JOBS.send({ body, sig: await signBody(env.LINE_CHANNEL_SECRET, body) }); return true; } catch (e) { console.log("speak queue failed, inline", e.message); }
+  }
   const line = branded(lineClient(env.LINE_CHANNEL_TOKEN), await senderOf(db, chatId));
   await answer({ env, db, line, ev: {}, chatId, userId: null, userName: "（沒人叫）", origin, chips: undefined, proactive: true }, ask, logText);
   return true;
