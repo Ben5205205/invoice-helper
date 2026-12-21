@@ -693,6 +693,29 @@ export async function speakUp(env, db, chatId, ask, logText = "（主動出擊�
   await answer({ env, db, line, ev: {}, chatId, userId: null, userName: "（沒人叫）", origin, chips: undefined }, ask, logText);
   return true;
 }
+/* 照稿發言（Ben 12/22：分裂成多個角色辯論）：kv「say:now:<群組>」＝[{name, text}]，原文推播、每則可換顯示名稱（LINE 顯示「司馬懿 from 帳號」），
+   一次推 5 則；整段也寫進對話紀錄，之後有人接話它知道自己講過什麼 */
+export async function sayVerbatim(env, db, chatId, bubbles, logText = "（照稿發言）") {
+  if (!env.LINE_CHANNEL_TOKEN || !isGroup(chatId) || !Array.isArray(bubbles)) return false;
+  const items = bubbles.map(b => (typeof b === "string" ? { text: b } : b || {})).filter(b => String(b.text || "").trim());
+  if (!items.length) return false;
+  const line = branded(lineClient(env.LINE_CHANNEL_TOKEN), await senderOf(db, chatId));
+  const msgs = items.map(b => ({ ...textMessage(String(b.text).slice(0, 4800)), ...(b.name ? { sender: { name: String(b.name).slice(0, 20), ...(/^https:\/\//.test(b.icon || "") ? { iconUrl: b.icon } : {}) } } : {}) }));
+  const n = Number((await db.prepare("SELECT COUNT(*) n FROM line_members WHERE chat_id=?").bind(chatId).first().catch(() => null))?.n) || 1;
+  let sent = 0;
+  for (let i = 0; i < msgs.length; i += 5) {
+    const batch = msgs.slice(i, i + 5);
+    const ok = await line.push(chatId, batch).catch(() => line.push(chatId, batch.map(({ sender, ...m }) => m))).then(() => true).catch(e => (console.log("verbatim push failed", e.message), false));
+    if (!ok) break;
+    sent += batch.length;
+    await recordPush(db, chatId, n).catch(() => null);
+  }
+  if (!sent) return false;
+  const said = items.slice(0, sent).map(b => (b.name ? `【${b.name}】` : "") + b.text).join("\n\n");
+  await db.prepare("INSERT INTO line_history(chat_id,role,text,ts) VALUES(?,?,?,?)").bind(chatId, "user", logText, Date.now()).run();
+  await db.prepare("INSERT INTO line_history(chat_id,role,text,ts) VALUES(?,?,?,?)").bind(chatId, "assistant", said.slice(0, 8000), Date.now()).run();
+  return true;
+}
 async function answer(ctx, text, logText, attach) {
   const { env, db, line, ev, chatId, userId, chips } = ctx;
   const send = t => (ev.replyToken ? line.reply(ev.replyToken, [textMessage(t, chips)]) : Promise.resolve()).catch(e => console.log("reply failed", e.message));   // 主動開口出錯就安靜，不把錯誤訊息推到群組
