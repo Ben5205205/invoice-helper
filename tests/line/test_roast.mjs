@@ -111,4 +111,19 @@ await B.shouldInterject(env, db, { chatId: "Cnew2", name: "阿明", text: "地�
 const g2 = bodies.find(b => b.max_tokens === 200);
 t(g2 && /嘴最賤/.test(sysOf(g2)) && /沒料就不接/.test(sysOf(g2)) && /講正事/.test(sysOf(g2)), "default interjection is roast, with substance");
 t(/言之有物/.test(B.interjectAsk("阿明", "x", { roast: true, kind: "吐槽", why: "y" })), "roast interjection has substance");
+// 預算上限可以從 kv 調（Ben：不在乎費用）；超過上限才停插話、讀檔
+const U = await import(R + "/lib/usage.js"), AU = await import(R + "/lib/audio.js");
+const mon = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 7);
+sq.prepare("INSERT INTO line_usage(ts,month,kind,chat_id,model,usd) VALUES(?,?,'ai','Cx','m',150)").run(Date.now(), mon);
+t(!(await AU.budgetLeft(env, db)) && (await U.budgetCap(env, db)) === 100, "default cap 100");
+await A.kv.set(db, "budget:usd", "1000");
+t((await AU.budgetLeft(env, db)) && (await U.budgetCap(env, db)) === 1000 && (await U.buildReport(env, db, mon)).budget === 1000, "cap raised from kv");
+// 廠商群組不插話；新群組預設全開
+sq.prepare("INSERT OR REPLACE INTO line_kv VALUES('flows',?)").run(JSON.stringify([{ notify: "Cvend" }]));
+await A.kv.set(db, "boost:Cvend", "1"); await A.kv.set(db, "boost:Cfriends", "1");
+t(!(await B.interjectOn(db, "Cvend")) && (await B.interjectOn(db, "Cfriends")), "no interjection in vendor groups");
+{ const body = JSON.stringify({ events: [{ webhookEventId: "ejoin", replyToken: "rt", timestamp: Date.now(), type: "join", source: { type: "group", groupId: "Cjoined" } }] }); calls = [];
+  await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body, headers: { "x-line-signature": createHmac("sha256", "s").update(body).digest("base64"), "x-from-queue": "1" } }), env });
+  const greet = calls.filter(c => c.url.endsWith("/message/reply")).flatMap(c => c.body.messages)[0]?.text || "";
+  t((await A.kv.get(db, "boost:Cjoined")) === "1" && /小孔明|亮/.test(greet) && !/小幫手|😊/.test(greet), "new group: full mode on, 孔明 greeting: " + greet); }
 console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
