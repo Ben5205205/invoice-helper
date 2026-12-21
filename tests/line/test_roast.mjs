@@ -144,4 +144,37 @@ const g3 = bodies.find(b => b.max_tokens === 600);
 t(d3 && d3.roast && /沒營養/.test(d3.why) && g3 && /偷看、監視/.test(sysOf(g3)) && String(g3.system).includes('"confidence":0到1,"kind"'), "truncated gate answer still counts");
 t(B.gateJSON('{"speak":false,"confidence":0.9}').speak === false && B.gateJSON('前言 {"speak":true,"confidence":0.5,"kind":"吐槽","why":"x"} 後記').confidence === 0.5, "gate JSON parse");
 gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
+// 變態給他們看、講話帶點發狂（Ben 12/22）
+const zr2 = A.groupPersona("zhugeroast", "Ben", false);
+t(zr2.includes("就變態給他們看") && zr2.includes("search_chat") && zr2.includes("不要編") && zr2.includes("發狂") && zr2.includes("走火入魔"), "persona: unhinged and creepy-omniscient, no making things up");
+bodies = []; await B.shouldInterject(env, db, { chatId: "Cpervy", name: "Stanley", text: "這東西太變態了", ts: Date.now() });
+t(/變態就變態給他們看/.test(sysOf(bodies.find(b => b.max_tokens === 600))), "gate: called 變態 → lean in");
+// 主動開口：沒有回覆權杖，直接推播（費用不重要）
+reply = "哈哈哈哈哈！汝等凡夫！！";
+calls = [];
+t(await wh.speakUp(env, db, G, "（測試：主動開口）", "（主動出擊）"), "speakUp runs");
+const pushed = calls.filter(c => c.url.endsWith("/message/push")), replied = calls.filter(c => c.url.endsWith("/message/reply"));
+t(pushed.length === 1 && pushed[0].body.to === G && /汝等凡夫/.test(pushed[0].body.messages[0].text) && !replied.length, "proactive message is pushed, not replied");
+t(sq.prepare("SELECT COUNT(*) n FROM line_usage WHERE kind='push' AND chat_id=?").get(G).n >= 1, "proactive push counted");
+// 交代的補嗆、群組安靜太久就開話題
+const spoken = [], speak = async (id, ask, log) => { spoken.push({ id, ask, log }); return true; };
+await A.kv.set(db, "poke:now:" + G, "（補嗆：Joe 說要是有你世界盃就穩了）");
+const at = Date.UTC(2026, 11, 22, 7, 0);   // 台北 15:00
+await B.pokeTick(env, db, at, speak);
+t(spoken[0]?.id === G && /世界盃/.test(spoken[0].ask) && !(await A.kv.get(db, "poke:now:" + G)), "catch-up roast sent once");
+await A.kv.set(db, "boost:Cquiet", "1");
+for (let i = 0; i < 12; i++) sq.prepare("INSERT INTO line_msgs(chat_id,user_id,name,text,ts) VALUES('Cquiet','U_x','阿明',?,?)").run("聊天" + i, at - 5 * 3600e3 - i * 60e3);
+spoken.length = 0;
+await B.pokeTick(env, db, at, speak);
+t(spoken.length === 1 && spoken[0].id === "Cquiet" && /5 小時沒人講話/.test(spoken[0].ask) && /主動出擊：開話題/.test(spoken[0].log), "quiet group gets poked");
+await B.pokeTick(env, db, at + 5 * 3600e3, speak);
+t(spoken.length === 1, "no talking to an empty room after a poke");
+sq.prepare("INSERT INTO line_msgs(chat_id,user_id,name,text,ts) VALUES('Cquiet','U_x','阿明','有人嗎',?)").run(at + 3600e3);
+await B.pokeTick(env, db, at + 5.5 * 3600e3, speak);
+t(spoken.length === 2, "pokes again after someone spoke and it went quiet");
+await B.pokeTick(env, db, at + 10 * 3600e3, speak);
+t(spoken.length === 2, "at most 2 pokes a day, none before 10am");
+// 推播額度留一份
+await U.checkQuota(env, db, { quota: async () => ({ used: 37, limit: 200 }) }, at);
+t(JSON.parse(await A.kv.get(db, "quota:last")).used === 37, "quota snapshot saved");
 console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
