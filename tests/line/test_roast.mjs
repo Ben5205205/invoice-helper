@@ -1,0 +1,81 @@
+// 孔明損友版：同一個點只虧一次。回覆裡的［虧點：誰｜哪件事］拿掉、記下來；之後回話和插話判斷都看得到虧過哪些點
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
+const R = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
+const sq = new DatabaseSync(":memory:");
+sq.exec(readFileSync(R + "/db/line.sql", "utf8"));
+try { sq.exec("ALTER TABLE line_memory ADD COLUMN chat_id TEXT"); } catch (e) {}
+sq.prepare("INSERT OR IGNORE INTO line_reports(month,data,created) VALUES(?,?,?)").run(new Date(Date.now() + 8 * 3600e3 - 2 * 864e5).toISOString().slice(0, 7), "{}", Date.now());
+const db = { prepare(q) { const st = sq.prepare(q); let a = []; const o = {
+  bind(...x) { a = x.map(v => v === undefined ? null : v); return o; },
+  async first() { return st.get(...a) ?? null; }, async all() { return { results: st.all(...a) }; },
+  async run() { const r = st.run(...a); return { meta: { changes: Number(r.changes) } }; } }; return o; } };
+sq.prepare("INSERT INTO line_kv VALUES('admins',?)").run(JSON.stringify(["U_ben"]));
+const G = "Croast", G2 = "Cplain";
+sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("persona:" + G, "zhugeroast");
+let calls = [], bodies = [], reply = "好的", sentN = 0;
+globalThis.fetch = async (url, init = {}) => {
+  url = String(url); const body = typeof init.body === "string" ? JSON.parse(init.body) : null; calls.push({ url, body });
+  const J = j => new Response(JSON.stringify(j), { status: 200 });
+  if (/\/members\/count/.test(url)) return J({ count: 9 });
+  if (/\/member\/|\/profile\//.test(url)) return J({ displayName: url.includes("U_ben") ? "Ben Wu" : "馮呱呱" });
+  if (url.endsWith("/message/reply") || url.endsWith("/message/push")) return J({ sentMessages: (body.messages || []).map(() => ({ id: "s" + (++sentN) })) });
+  if (url.includes("api.anthropic.com")) {
+    bodies.push(body);
+    const sys = JSON.stringify(body.system);
+    if (body.max_tokens === 200) return J({ content: [{ type: "text", text: JSON.stringify({ speak: false, kind: "吐槽", why: "", confidence: 0.2 }) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
+    if (/整理一個 LINE 群組/.test(sys)) return J({ content: [{ type: "text", text: JSON.stringify({ members: [{ name: "馮呱呱", gender: "男", role: "朋友" }], relations: "好兄弟", bot_role: "損友" }) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
+    return J({ content: [{ type: "text", text: body.tools ? reply : "好的" }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
+  }
+  return J({});
+};
+const env = { DB: db, LINE_CHANNEL_TOKEN: "t", LINE_CHANNEL_SECRET: "s", ANTHROPIC_API_KEY: "a", LONG_RUN: "1" };
+const wh = await import(R + "/functions/api/line/webhook.js");
+const B = await import(R + "/lib/boost.js"), A = await import(R + "/lib/assistant.js");
+let n = 0;
+const send = async (u, text, chat = G) => { const ev = { type: "message", source: { type: "group", groupId: chat, userId: u }, message: { type: "text", id: "m" + n, text } };
+  const body = JSON.stringify({ events: [{ webhookEventId: "e" + (n++), replyToken: "rt", timestamp: Date.now(), ...ev }] }); calls = []; bodies = [];
+  await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body, headers: { "x-line-signature": createHmac("sha256", "s").update(body).digest("base64"), "x-from-queue": "1" } }), env });
+  return calls.filter(c => c.url.endsWith("/message/reply")).flatMap(c => c.body.messages); };
+const chatted = () => bodies.find(b => b.tools);
+const sysOf = b => JSON.stringify(b?.system || "");
+let ok = 0, bad = 0; const t = (c, m) => { if (c) ok++; else { bad++; console.log("FAIL", m); } };
+
+// 虧人：標記拿掉、大家看不到，點記下來
+reply = "呱呱又輸到脫褲了吧，汝等凡夫。\n［虧點：呱呱｜打牌又輸光］";
+let ms = await send("U_gua", "小孔明，你評評理，我昨天手氣不錯");
+const said = ms.map(m => m.text || "").join("\n");
+t(/呱呱又輸到脫褲了吧/.test(said) && !/虧點/.test(said), "tag hidden from group: " + said);
+t((await B.usedRoasts(db, G)).map(x => x.p).join() === "呱呱｜打牌又輸光", "point recorded");
+t(!/虧點/.test(sq.prepare("SELECT text FROM line_history WHERE chat_id=? AND role='assistant' ORDER BY id DESC").get(G).text), "history without tag");
+t(sysOf(chatted()).includes("同一個點只嗆一次") && sysOf(chatted()).includes("［虧點：誰｜哪件事］"), "persona asks for fresh jokes and tags");
+// 下一次回話：看得到虧過的點
+reply = "換個新的虧你。";
+ms = await send("U_gua", "小孔明，再來啊");
+t(/你最近已經拿來虧過人的點/.test(sysOf(chatted())) && sysOf(chatted()).includes("呱呱｜打牌又輸光") && /這些點都用過了/.test(sysOf(chatted())), "used points in prompt");
+// 沒設損友版的群組：不放這段
+await B.noteRoasts(db, G2, ["某人｜某件事"]);
+reply = "好的。";
+await send("U_ben", "小孔明，幫我想一下", G2);
+t(chatted() && !/你最近已經拿來虧過人的點/.test(sysOf(chatted())), "other personas unaffected");
+// 同一個點再虧（有人重提）：不重複記，移到最新；最多 40 個；30 天前的不算
+await B.noteRoasts(db, G, ["老喬｜又遲到"]);
+await B.noteRoasts(db, G, ["呱呱 | 打牌又輸光"]);
+let used = await B.usedRoasts(db, G);
+t(used.length === 2 && used.at(-1).p === "呱呱 | 打牌又輸光", "re-raised point refreshed, not duplicated");
+for (let i = 0; i < 45; i++) await B.noteRoasts(db, "Cmany", ["人" + i + "｜點" + i]);
+used = await B.usedRoasts(db, "Cmany");
+t(used.length === 40 && used.at(-1).p === "人44｜點44", "keeps latest 40");
+await B.noteRoasts(db, "Cold", ["舊人｜舊點"], Date.now() - 31 * 864e5);
+t(!(await B.usedRoasts(db, "Cold")).length, "older than 30 days dropped");
+t(/^\d{1,2}\/\d{1,2} 老喬｜又遲到$/m.test(B.roastList(await B.usedRoasts(db, G))), "list shows date and point");
+// 插話判斷（惡搞群）：附上虧過的點、同一個點不再為它插話
+await A.kv.set(db, "ij:style:" + G, "roast");
+bodies = [];
+await B.shouldInterject(env, db, { chatId: G, name: "馮呱呱", text: "我今天打牌又輸了啦幹", ts: Date.now() });
+const gate = bodies.find(b => b.max_tokens === 200);
+t(gate && /同一個點只虧一次/.test(sysOf(gate)) && sysOf(gate).includes("你最近已經虧過的點：老喬｜又遲到、呱呱 | 打牌又輸光"), "gate knows used points");
+t(/虧過的點不要再拿來虧/.test(B.interjectAsk("馮呱呱", "x", { roast: true, kind: "吐槽", why: "y" })), "interjection asks for new angle");
+t(A.groupPersona("zhuge", "Ben", false).includes("調侃人也要求新"), "work persona avoids repeats too");
+console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
