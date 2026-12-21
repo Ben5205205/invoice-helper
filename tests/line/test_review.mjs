@@ -29,6 +29,7 @@ const send = async ev => { const body = JSON.stringify({ events: [{ webhookEvent
   await wh.onRequestPost({ request: new Request("https://x/api/line/webhook", { method: "POST", body, headers: { "x-line-signature": createHmac("sha256", "s").update(body).digest("base64") } }), env }); };
 const replies = () => calls.filter(c => c.url.endsWith("/message/reply")).map(c => c.body.messages);
 const G = "Cg1";
+ins("INSERT INTO line_kv VALUES('persona:Cg1','yingying')");   // 功能表只在非孔明個性的群組亮（孔明群組打太極）
 ins("INSERT INTO line_kv VALUES('name:Cg1','96廣告分析')"); ins("INSERT INTO line_kv VALUES('name:Cg2','精油廠商')"); ins(`INSERT INTO line_kv VALUES('admins','["U_ben"]')`);
 
 // 1. 標點與名字
