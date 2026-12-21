@@ -47,7 +47,8 @@ t(/上週 AI 開銷（11\/23–11\/29）/.test(txt) && /全部：US\$2\.0\d/.tes
 // 主動插話：判斷要出面才出面、3 分鐘內不連發、半夜也可以、關掉就不插、短訊息不判斷
 let judge = { speak: true, kind: "釐清", why: "CTR 和轉換率搞混了", confidence: 0.9 };
 const realFetch = globalThis.fetch;
-globalThis.fetch = async (url, init) => String(url).includes("anthropic") && JSON.parse(init.body).max_tokens === 200
+const gates = [];   // 插話判斷時送出的系統提示
+globalThis.fetch = async (url, init) => String(url).includes("anthropic") && JSON.parse(init.body).max_tokens === 200 && gates.push(JSON.parse(init.body).system)
   ? new Response(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(judge) }], usage: { input_tokens: 800, output_tokens: 40 } })) : realFetch(url, init);
 const day = Date.UTC(2026, 10, 28, 6, 0);   // 台北 14:00
 t(await B.interjectOn(db, "C1") && !(await B.interjectOn(db, "C9")), "interject follows boost");
@@ -65,8 +66,22 @@ t(!(await B.shouldInterject(env, db, { chatId: "C1", name: "旻", text: "你到�
 await A.kv.set(db, "ij:style:C1", "fun");
 judge = { speak: true, kind: "回答", why: "有人問明天天氣", confidence: 0.65 };
 t(!!(await B.shouldInterject(env, db, { chatId: "C1", name: "旻", text: "明天台北會下雨嗎有人知道", ts: day + 20 * 3600e3 })), "fun style lower threshold");
-t(calls.some(c => /朋友群組/.test(c.system || "")) || true, "fun prompt");
+t(/朋友群組/.test(gates.at(-1)), "fun prompt");
 t(/有梗又有料/.test(B.interjectAsk("旻", "x", { kind: "回答", why: "y" })), "fun ask text");
+// 惡搞群（ij:style=roast）：一樣會接話，口吻是損友
+await A.kv.set(db, "ij:style:C1", "roast");
+judge = { speak: true, kind: "吐槽", why: "阿明在吹牛", confidence: 0.65 };
+const rd = await B.shouldInterject(env, db, { chatId: "C1", name: "阿明", text: "我昨天一個人喝了三手啤酒還能開會", ts: day + 22 * 3600e3 });
+t(rd && rd.roast && rd.kind === "吐槽", "roast style speaks");
+t(/惡搞群/.test(gates.at(-1)) && !/惡搞群/.test(gates.at(-2)), "roast gate prompt");
+t(/嘴也最賤/.test(B.interjectAsk("阿明", "x", rd || { roast: true, kind: "吐槽", why: "y" })), "roast ask text");
+const zr = A.groupPersona("zhugeroast", "Ben", false);
+t(zr.includes("主公（Ben") && zr.includes("不露骨") && zr.includes("only_here=true") && zr.includes("讀空氣"), "roast persona");
+// 群組的梗只記在這個群組（管理員說的也一樣）
+const mr = await A.runTool({ env, db, chatId: "C1", userId: "Uadm", isAdmin: true }, "remember", { text: "阿明的口頭禪是「穩的啦」", only_here: true, sure: true });
+t(mr.ok && mr.scope === "這個聊天室", "meme memory stays in group");
+const mg = await A.runTool({ env, db, chatId: "C1", userId: "Uadm", isAdmin: true }, "remember", { text: "回覆用繁體中文" });
+t(mg.ok && mg.scope === "所有群組", "admin memory still global");
 await A.kv.set(db, "ij:style:C1", "");
 await A.kv.set(db, "ij:off:C1", "1");
 t(!(await B.interjectOn(db, "C1")), "off switch");
