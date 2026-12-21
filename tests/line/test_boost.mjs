@@ -95,6 +95,11 @@ t(pushes.at(-1)?.messages?.[0]?.sender?.iconUrl === "https://taxtools.tw/assets/
 await L.lineClient("x").push("C1", [L.textMessage("一般群組")]);
 t(!pushes.at(-1)?.messages?.[0]?.sender, "other groups keep the normal name");
 L.lineHooks.senderFor = null;
+// 帳號改名小孔明：送出的文字、卡片上的「小幫手」換成小孔明，按鈕送出的指令不動
+const rn = L.renamed([L.textMessage("我是小幫手"), { type: "flex", altText: "小幫手說明", contents: { type: "bubble", body: { type: "box", layout: "vertical", contents: [{ type: "text", text: "@小幫手 就好" }, { type: "button", action: { type: "message", label: "叫小幫手", text: "小幫手 說明" } }] } } }]);
+t(rn[0].text === "我是小孔明" && rn[1].altText === "小孔明說明" && rn[1].contents.body.contents[0].text === "@小孔明 就好" && rn[1].contents.body.contents[1].action.text === "小幫手 說明", "renamed outgoing");
+await L.lineClient("x").push("C1", [L.textMessage("小幫手報到")]);
+t(pushes.at(-1)?.messages?.[0]?.text === "小孔明報到", "push uses new name");
 const AD = await import(R + "/lib/address.js");
 t(AD.callsName("小孔明，幫我查天氣") && AD.callsName("孔明 你說呢") && !AD.callsName("孔明真的很聰明") && AD.stripName("小孔明，幫我算命") === "幫我算命", "calls 小孔明");
 t(zr.includes("小孔明") && zr.includes("主公沒批預算") && zr.includes("不能假裝做了") && zr.includes("不扯到他們的老婆"), "roast persona v2");
