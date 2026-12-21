@@ -686,9 +686,16 @@ async function record(db, chatId, userId, name, text, media, msgId) {
   await db.prepare("INSERT INTO line_msgs(chat_id,user_id,name,text,ts,media,msg_id) VALUES(?,?,?,?,?,?,?)").bind(chatId, userId || null, name, String(text).slice(0, 2000), Date.now(), media || null, msgId || null).run();
 }
 
+/* 沒人觸發、小孔明自己開口（主動出擊、補嗆）：沒有回覆權杖，直接推播（Ben 12/22：費用不重要，直接發） */
+export async function speakUp(env, db, chatId, ask, logText = "（主動出擊）", origin = "https://taxtools.tw") {
+  if (!env.LINE_CHANNEL_TOKEN || !env.ANTHROPIC_API_KEY || !isGroup(chatId)) return false;
+  const line = branded(lineClient(env.LINE_CHANNEL_TOKEN), await senderOf(db, chatId));
+  await answer({ env, db, line, ev: {}, chatId, userId: null, userName: "（沒人叫）", origin, chips: undefined }, ask, logText);
+  return true;
+}
 async function answer(ctx, text, logText, attach) {
   const { env, db, line, ev, chatId, userId, chips } = ctx;
-  const send = t => line.reply(ev.replyToken, [textMessage(t, chips)]).catch(e => console.log("reply failed", e.message));
+  const send = t => (ev.replyToken ? line.reply(ev.replyToken, [textMessage(t, chips)]) : Promise.resolve()).catch(e => console.log("reply failed", e.message));   // 主動開口出錯就安靜，不把錯誤訊息推到群組
   if (!env.ANTHROPIC_API_KEY) return send("我還在設定中，晚點再找我。");
   if (!isGroup(chatId)) await line.loading(userId, 30);
   ctx.isAdmin = await isAdmin(db, userId);
@@ -747,6 +754,7 @@ async function answer(ctx, text, logText, attach) {
   try { const r = await chat(ctx, content, logText); if (ctx.passive && /^\s*[［\[]略過[］\]]\s*$/.test(r.text || "") && !(ctx.cards || []).length && !r.pending) return; out = r.text + (card && !/雲端備份/.test(tail) ? "" : tail); pending = r.pending; more = !!r.more; }
   catch (e) {
     console.log("chat error", e.message);
+    if (!ev.replyToken) return;   // 主動開口出錯：安靜就好
     card = null;
     if (e.status === 401) { await escalateErr(ctx, "Claude 金鑰好像失效了（401），我現在回不了話。"); }
     out = (e.status === 401 ? "我這邊連線出了問題，暫時回不了。" : e.status === 429 || e.status === 529 ? "我這邊塞車了，過一分鐘再找我。" : "我這邊出了點狀況，等一下再找我一次。") + (tail ? "\n錄音已經轉好了，晚點叫我整理就好。" + tail : "");
@@ -766,6 +774,11 @@ async function answer(ctx, text, logText, attach) {
   msgs.push(...files, ...extra);
   if (files.length && quick?.length) { const last = msgs[msgs.length - 1]; if (last.type === "text") last.quickReply = { items: quick.slice(0, 13).map(q => ({ type: "action", action: q })) }; }
   msgs.splice(5);
+  if (!ev.replyToken) {   // 主動開口（沒有人觸發、沒有回覆權杖）：直接推播；傳到群組按人數算額度
+    const n = Number((await db.prepare("SELECT COUNT(*) n FROM line_members WHERE chat_id=?").bind(chatId).first().catch(() => null))?.n) || 1;
+    await line.push(chatId, msgs).catch(() => line.push(chatId, msgs.filter(m => m.type === "text"))).then(() => recordPush(db, chatId, n)).catch(e => console.log("proactive push failed", e.message));
+    return;
+  }
   await line.reply(ev.replyToken, msgs).then(res => rememberSent(db, res, msgs)).catch(async e => {
     console.log("reply failed, pushing", e.message);
     // 回覆權杖過期 → 用推播；卡片或 @ 被拒 → 只送文字
