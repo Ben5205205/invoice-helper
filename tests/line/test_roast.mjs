@@ -78,4 +78,6 @@ const gate = bodies.find(b => b.max_tokens === 200);
 t(gate && /同一個點只虧一次/.test(sysOf(gate)) && sysOf(gate).includes("你最近已經虧過的點：老喬｜又遲到、呱呱 | 打牌又輸光"), "gate knows used points");
 t(/虧過的點不要再拿來虧/.test(B.interjectAsk("馮呱呱", "x", { roast: true, kind: "吐槽", why: "y" })), "interjection asks for new angle");
 t(A.groupPersona("zhuge", "Ben", false).includes("調侃人也要求新"), "work persona avoids repeats too");
+const zr = A.groupPersona("zhugeroast", "Ben", false);
+t(zr.includes("「從未見過如此厚顏無恥之人」") && zr.includes("不要每則都用「某某，」開頭") && zr.includes("打太極") && zr.includes("在主公的其他群組做什麼"), "no stock lines, no listing abilities");
 console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
