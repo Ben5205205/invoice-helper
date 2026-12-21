@@ -5,7 +5,7 @@ import { toBlocks } from "../../../lib/files.js";
 import { verifySignature, lineClient, lineHooks, quoting, branded, senderOf, textMessage, say, postback, meetingCard, docCard, groupPicker, helpCard } from "../../../lib/line.js";
 import { watchCommit, settleCommit } from "../../../lib/commit.js";
 import { splitOn, splitMode, looksLikeBill, startSplit, askMessages, openSplit, splitPostback, splitToken, formLink, sameBill, redoMessages, replyCard, doneElsewhere, elsewhereMessages, elsewhereAfterRead, combineCmd, combinedForChat, elsewhereArrive, noteImage, noteImages, markImage, decideBurst, burstMessages, flushBurst, pickMessages, quoteBill, billLabel, rememberQuote } from "../../../lib/split.js";
-import { chat, member, isGroup, kv, rid, rememberSent, quotedBot, when, applyGroupPick, todoText, completeByText, KEEP_DAYS, HELP_GROUP, HELP_USER, JOIN_NOTICE } from "../../../lib/assistant.js";
+import { chat, member, isGroup, kv, rid, personaOf, rememberSent, quotedBot, when, applyGroupPick, todoText, completeByText, KEEP_DAYS, HELP_GROUP, HELP_USER, JOIN_NOTICE } from "../../../lib/assistant.js";
 import { gas, getBook, saveBook, admins, isAdmin, settlePending } from "../../../lib/books.js";
 import { buildReport, reportText, recordPush } from "../../../lib/usage.js";
 import { adminFor, decisionCard, newDecision, toAdmin, watchAdmin } from "../../../lib/escalate.js";
@@ -29,8 +29,9 @@ const DM_CLOSED = "小幫手目前只在工作群組裡使用，私訊不開放�
 const GROUP_CHIPS = [];
 const USER_CHIPS = [];
 
-const JOIN_GREETS = ["大家好～我是小幫手，今天起就在這裡陪大家了 😊 有事 @我 一聲就好。", "嗨大家✨ 小幫手報到～有需要的時候叫我，我隨傳隨到。", "各位好～我是小幫手，很開心加入大家 😊 有事喊我一聲就好。"];
-const WELCOME_GREETS = ["歡迎歡迎～我是小幫手 😊 有事 @我 就好。", "歡迎加入✨ 我是小幫手，需要幫忙隨時叫我。", "新朋友好～我是小幫手，有事喊我一聲 😊"];
+// 小孔明（孔明損友版）的開場白：進新群組、有新成員加入
+const JOIN_GREETS = ["小孔明來也。聽說這群傻子特別多，亮特地出山來指點迷津。有事喊一聲「小孔明」，沒事也行，亮心情好就理你。", "臥龍出山，諸位有福了。有事喊一聲「小孔明」；講蠢話的，亮一個都不放過。", "亮到了。有事喊「小孔明」，沒事也可以，亮看心情回。"];
+const WELCOME_GREETS = ["歡迎。亮是小孔明，這群最聰明的那個。有事喊一聲，沒事也別講蠢話，亮會嗆。", "新面孔？亮記下了。有事喊「小孔明」；講蠢話的話，亮可不客氣。", "歡迎入群。這群人的蠢話多半是亮在收拾的，有事喊「小孔明」。"];
 const pickGreet = list => list[Math.floor(Math.random() * list.length)];
 
 export async function onRequestPost({ request, env, waitUntil }) {
@@ -256,7 +257,7 @@ async function handle(env, ev, origin) {
   // ---- 快速指令（不用 AI、不計費）----
   const c = command ?? text;
   // 孔明損友版的群組：不亮功能表，讓它自己用角色的口吻打太極（Ben：不要讓大家知道它會做什麼、不會做什麼）
-  if (/^(說明|help|怎麼用|使用說明|你會什麼|你會做什麼|功能|\?|？)$/i.test(c) && (await kv.get(db, "persona:" + chatId)) !== "zhugeroast")
+  if (/^(說明|help|怎麼用|使用說明|你會什麼|你會做什麼|功能|\?|？)$/i.test(c) && !(group && personaOf(await kv.get(db, "persona:" + chatId)) === "zhugeroast"))
     return ev.replyToken ? line.reply(ev.replyToken, [helpCard(group, { keepDays: KEEP_DAYS, split: group && (await splitOn(db, chatId)) })]).catch(() => reply(group ? HELP_GROUP : HELP_USER)) : null;
   if (/^(店家(清單|列表|資料)|所有店家|有哪些店[?？]?)$/.test(c)) return reply(await storeListText(db));
   if (combineCmd(c) && ev.replyToken) { const cc = await combinedForChat(db, chatId, origin).catch(() => null); if (cc) return line.reply(ev.replyToken, [cc]).catch(e => console.log("combine", e.message)); }
