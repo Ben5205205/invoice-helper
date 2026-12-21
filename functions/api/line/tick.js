@@ -12,10 +12,11 @@ import { cleanupTranscripts } from "../../../lib/audio.js";
 import { pendingCards, recomputeResults } from "../../../lib/split.js";
 import { rosterTick } from "../../../lib/roster.js";
 import { staffTick, dailyRites } from "../../../lib/staffing.js";
-import { weeklyCost } from "../../../lib/boost.js";
+import { weeklyCost, pokeTick } from "../../../lib/boost.js";
+import { speakUp } from "./webhook.js";
 import { kv, nextDue, ymd, hm, md, parseLocal, isGroup, KEEP_DAYS } from "../../../lib/assistant.js";
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, env, waitUntil }) {
   if (env.TICK_KEY) { let b = {}; try { b = await request.json(); } catch (e) {} if (b.key !== env.TICK_KEY) return new Response("unauthorized", { status: 401 }); }
   if (!env.LINE_CHANNEL_TOKEN) return Response.json({ ok: true, idle: true });
   const db = env.DB, now = Date.now();
@@ -121,6 +122,10 @@ export async function onRequestPost({ request, env }) {
     await kv.set(db, "profile:last", today);
     try { sent.profiles = await refreshProfiles(env, db, now); } catch (e) { console.log("profiles failed", e.message); }
   }
+  // 小孔明主動出擊：交代的補嗆、群組安靜太久就開話題（推播）。放最後，不拖慢提醒；呼叫的一方先斷線也讓它講完
+  const poke = pokeTick(env, db, now, (chatId, ask, logText) => speakUp(env, db, chatId, ask, logText, origin)).then(n => { if (n) sent.pokes = n; }).catch(e => console.log("poke tick", e.message));
+  if (typeof waitUntil === "function") waitUntil(poke);
+  await poke;
   return Response.json({ ok: true, ...sent });
 }
 const tp_hour = ms => new Date(ms + 8 * 3600e3).getUTCHours();
