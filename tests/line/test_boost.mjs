@@ -48,7 +48,7 @@ t(/上週 AI 開銷（11\/23–11\/29）/.test(txt) && /全部：US\$2\.0\d/.tes
 let judge = { speak: true, kind: "釐清", why: "CTR 和轉換率搞混了", confidence: 0.9 };
 const realFetch = globalThis.fetch;
 const gates = [];   // 插話判斷時送出的系統提示
-globalThis.fetch = async (url, init) => String(url).includes("anthropic") && JSON.parse(init.body).max_tokens === 200 && gates.push(JSON.parse(init.body).system)
+globalThis.fetch = async (url, init) => String(url).includes("anthropic") && JSON.parse(init.body).max_tokens === 600 && gates.push(JSON.parse(init.body).system)
   ? new Response(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(judge) }], usage: { input_tokens: 800, output_tokens: 40 } })) : realFetch(url, init);
 const day = Date.UTC(2026, 10, 28, 6, 0);   // 台北 14:00
 await A.kv.set(db, "persona:C1", "zhuge");   // 這段測工作群的插話（預設的孔明損友版會主動出擊，另外測）
