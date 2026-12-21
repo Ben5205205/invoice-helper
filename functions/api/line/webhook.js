@@ -103,7 +103,9 @@ async function handle(env, ev, origin) {
       if (n) await kv.set(db, "name:" + chatId, n);
       // Ben 事先交代好的群組設定（照群組名稱）：一進群組就套用，例如全開模式、愛聊天的插話方式
       const pre = n ? await kv.json(db, "autoset:" + n.replace(/\s+/g, ""), null) : null;
-      if (pre && typeof pre === "object") for (const [k, v] of Object.entries(pre)) if (/^(boost|ij:style|ij:off|persona|talkall|split:on|roster:on|sender)$/.test(k)) await kv.set(db, k + ":" + chatId, typeof v === "string" ? v : JSON.stringify(v));
+      if (pre && typeof pre === "object") for (const [k, v] of Object.entries(pre)) if (/^(boost|ij:style|ij:off|persona|talkall|split:on|roster:on|sender|men)$/.test(k)) await kv.set(db, k + ":" + chatId, typeof v === "string" ? v : JSON.stringify(v));
+      // 新群組預設全開模式（最強模型、記得久、會自己插話；Ben 12/21：不在乎費用，把事做好）
+      if (!(pre && typeof pre === "object" && "boost" in pre) && (await kv.get(db, "boost:" + chatId)) === null) await kv.set(db, "boost:" + chatId, "1");
       // 進群組只打招呼，不介紹功能；事先設好名字（例如「小孔明」）和開場白的群組，用新名字講開場白
       if (!ev.replyToken) return null;
       return branded(line, await senderOf(db, chatId)).reply(ev.replyToken, [textMessage(pre?.greet ? String(pre.greet) : pickGreet(JOIN_GREETS), chips)]).catch(e => console.log("reply failed", e.message));
