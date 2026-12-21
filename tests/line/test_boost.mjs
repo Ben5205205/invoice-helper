@@ -51,6 +51,7 @@ const gates = [];   // 插話判斷時送出的系統提示
 globalThis.fetch = async (url, init) => String(url).includes("anthropic") && JSON.parse(init.body).max_tokens === 200 && gates.push(JSON.parse(init.body).system)
   ? new Response(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(judge) }], usage: { input_tokens: 800, output_tokens: 40 } })) : realFetch(url, init);
 const day = Date.UTC(2026, 10, 28, 6, 0);   // 台北 14:00
+await A.kv.set(db, "persona:C1", "zhuge");   // 這段測工作群的插話（預設的孔明損友版會主動出擊，另外測）
 t(await B.interjectOn(db, "C1") && !(await B.interjectOn(db, "C9")), "interject follows boost");
 let d = await B.shouldInterject(env, db, { chatId: "C1", name: "旻", text: "CTR 高就代表賣得好啊", ts: day });
 t(d && /CTR/.test(d.why), "speaks when judged");
