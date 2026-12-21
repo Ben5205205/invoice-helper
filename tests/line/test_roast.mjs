@@ -14,7 +14,7 @@ const db = { prepare(q) { const st = sq.prepare(q); let a = []; const o = {
 sq.prepare("INSERT INTO line_kv VALUES('admins',?)").run(JSON.stringify(["U_ben"]));
 const G = "Croast", G2 = "Cplain";
 sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("persona:" + G, "zhugeroast");
-let calls = [], bodies = [], reply = "好的", sentN = 0;
+let calls = [], bodies = [], reply = "好的", sentN = 0, gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
 globalThis.fetch = async (url, init = {}) => {
   url = String(url); const body = typeof init.body === "string" ? JSON.parse(init.body) : null; calls.push({ url, body });
   const J = j => new Response(JSON.stringify(j), { status: 200 });
@@ -24,7 +24,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (url.includes("api.anthropic.com")) {
     bodies.push(body);
     const sys = JSON.stringify(body.system);
-    if (body.max_tokens === 200) return J({ content: [{ type: "text", text: JSON.stringify({ speak: false, kind: "吐槽", why: "", confidence: 0.2 }) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
+    if (body.max_tokens === 200) return J({ content: [{ type: "text", text: JSON.stringify(gateReply) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
     if (/整理一個 LINE 群組/.test(sys)) return J({ content: [{ type: "text", text: JSON.stringify({ members: [{ name: "馮呱呱", gender: "男", role: "朋友" }], relations: "好兄弟", bot_role: "損友" }) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
     return J({ content: [{ type: "text", text: body.tools ? reply : "好的" }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } });
   }
@@ -126,4 +126,15 @@ t(!(await B.interjectOn(db, "Cvend")) && (await B.interjectOn(db, "Cfriends")), 
   await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body, headers: { "x-line-signature": createHmac("sha256", "s").update(body).digest("base64"), "x-from-queue": "1" } }), env });
   const greet = calls.filter(c => c.url.endsWith("/message/reply")).flatMap(c => c.body.messages)[0]?.text || "";
   t((await A.kv.get(db, "boost:Cjoined")) === "1" && /小孔明|亮/.test(greet) && !/小幫手|😊/.test(greet), "new group: full mode on, 孔明 greeting: " + greet); }
+// 主動出擊（Ben 12/21）：短句也看、有人講到他一定接、門檻低、45 秒後就能再插
+gateReply = { speak: true, kind: "吐槽", why: "有人在講亮", confidence: 0.4 };
+bodies = []; const t0 = Date.now();
+const d1 = await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "變態", ts: t0 });
+const gp = bodies.find(b => b.max_tokens === 200);
+t(d1 && d1.roast && /主動出擊/.test(sysOf(gp)) && /有人在講你/.test(sysOf(gp)) && !/寧可少講一點/.test(sysOf(gp)), "roast pounces on short lines at low confidence");
+t(!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "他好像會偷看我們的訊息", ts: t0 + 20e3 })), "45s gap between interjections");
+t(!!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "他好像會偷看我們的訊息", ts: t0 + 50e3 })), "can interject again after 45s");
+await A.kv.set(db, "ij:style:Cfun", "fun");
+t(!(await B.shouldInterject(env, db, { chatId: "Cfun", name: "Joe", text: "今天天氣真的很好耶", ts: t0 })), "fun style keeps the higher bar");
+gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
 console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
