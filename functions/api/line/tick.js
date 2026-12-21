@@ -13,7 +13,7 @@ import { pendingCards, recomputeResults } from "../../../lib/split.js";
 import { rosterTick } from "../../../lib/roster.js";
 import { staffTick, dailyRites } from "../../../lib/staffing.js";
 import { weeklyCost, pokeTick } from "../../../lib/boost.js";
-import { speakUp } from "./webhook.js";
+import { speakUp, sayVerbatim } from "./webhook.js";
 import { kv, nextDue, ymd, hm, md, parseLocal, isGroup, KEEP_DAYS } from "../../../lib/assistant.js";
 
 export async function onRequestPost({ request, env, waitUntil }) {
@@ -123,7 +123,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
     try { sent.profiles = await refreshProfiles(env, db, now); } catch (e) { console.log("profiles failed", e.message); }
   }
   // 小孔明主動出擊：交代的補嗆、群組安靜太久就開話題（推播）。放最後，不拖慢提醒；呼叫的一方先斷線也讓它講完
-  const poke = pokeTick(env, db, now, (chatId, ask, logText) => speakUp(env, db, chatId, ask, logText, origin)).then(n => { if (n) sent.pokes = n; }).catch(e => console.log("poke tick", e.message));
+  const poke = pokeTick(env, db, now, (chatId, ask, logText) => speakUp(env, db, chatId, ask, logText, origin), (chatId, bubbles) => sayVerbatim(env, db, chatId, bubbles, "（照稿發言：多角色辯論）")).then(n => { if (n) sent.pokes = n; }).catch(e => console.log("poke tick", e.message));
   if (typeof waitUntil === "function") waitUntil(poke);
   await poke;
   return Response.json({ ok: true, ...sent });
