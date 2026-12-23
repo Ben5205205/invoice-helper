@@ -166,6 +166,13 @@ t(await wh.speakUp(env, db, G, "（測試：主動開口）", "（主動出擊�
 const pushed = calls.filter(c => c.url.endsWith("/message/push")), replied = calls.filter(c => c.url.endsWith("/message/reply"));
 t(pushed.length === 1 && pushed[0].body.to === G && /汝等凡夫/.test(pushed[0].body.messages[0].text) && !replied.length, "proactive message is pushed, not replied");
 t(sq.prepare("SELECT COUNT(*) n FROM line_usage WHERE kind='push' AND chat_id=?").get(G).n >= 1, "proactive push counted");
+// Ben 12/23：吐槽每句都先「哈哈哈哈」太重複——最近三則笑過，這則的笑聲拿掉；沒笑過就可以笑一次
+for (const x of ["一", "二", "三"]) sq.prepare("INSERT INTO line_history(chat_id,role,text,ts) VALUES(?,?,?,?)").run(G, "assistant", "沒笑" + x, Date.now());
+calls = []; await wh.speakUp(env, db, G, "（測試：主動開口）", "（主動出擊）");
+const laugh1 = calls.filter(c => c.url.endsWith("/message/push"))[0]?.body.messages[0].text || "";
+calls = []; await wh.speakUp(env, db, G, "（測試：主動開口）", "（主動出擊）");
+const laugh2 = calls.filter(c => c.url.endsWith("/message/push"))[0]?.body.messages[0].text || "";
+t(/^哈哈哈/.test(laugh1) && /^汝等凡夫/.test(laugh2) && !/哈哈哈/.test(laugh2), "laugh at most once in a row: " + laugh1 + " / " + laugh2);
 // 交代的補嗆、群組安靜太久就開話題
 const spoken = [], speak = async (id, ask, log) => { spoken.push({ id, ask, log }); return true; };
 await A.kv.set(db, "poke:now:" + G, "（補嗆：Joe 說要是有你世界盃就穩了）");
