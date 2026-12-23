@@ -132,14 +132,18 @@ t(!(await B.interjectOn(db, "Cvend")) && (await B.interjectOn(db, "Cfriends")), 
   await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body, headers: { "x-line-signature": createHmac("sha256", "s").update(body).digest("base64"), "x-from-queue": "1" } }), env });
   const greet = calls.filter(c => c.url.endsWith("/message/reply")).flatMap(c => c.body.messages)[0]?.text || "";
   t((await A.kv.get(db, "boost:Cjoined")) === "1" && /小孔明|亮/.test(greet) && !/小幫手|😊/.test(greet), "new group: full mode on, 孔明 greeting: " + greet); }
-// 主動出擊（Ben 12/21）：短句也看、有人講到他一定接、門檻低、45 秒後就能再插
+// 嗆人群（Ben 12/21 主動出擊；12/23 改：話太多，不用每句都回）：短句也看、有人講到他一定接；真的跟他有關或有明確吐槽點才接，兩次之間至少 2 分鐘
 gateReply = { speak: true, kind: "吐槽", why: "有人在講亮", confidence: 0.4 };
 bodies = []; const t0 = Date.now();
+t(!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "變態", ts: t0 - 600e3 })), "roast skips low-confidence lines");
+gateReply = { speak: true, kind: "吐槽", why: "有人在講亮", confidence: 0.6 };
+bodies = [];
 const d1 = await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "變態", ts: t0 });
 const gp = bodies.find(b => b.max_tokens === 600);
-t(d1 && d1.roast && /主動出擊/.test(sysOf(gp)) && /有人在講你/.test(sysOf(gp)) && !/寧可少講一點/.test(sysOf(gp)), "roast pounces on short lines at low confidence");
-t(!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "他好像會偷看我們的訊息", ts: t0 + 20e3 })), "45s gap between interjections");
-t(!!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "他好像會偷看我們的訊息", ts: t0 + 50e3 })), "can interject again after 45s");
+t(d1 && d1.roast && /有人在講你/.test(sysOf(gp)) && /寧可少講/.test(sysOf(gp)) && /不是每句都要接/.test(sysOf(gp)), "roast answers when it is about him or there is a clear roast point");
+t(!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "他好像會偷看我們的訊息", ts: t0 + 60e3 })), "2-minute gap between interjections");
+t(!!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "他好像會偷看我們的訊息", ts: t0 + 130e3 })), "can interject again after 2 minutes");
+gateReply = { speak: true, kind: "吐槽", why: "有人在講亮", confidence: 0.55 };
 await A.kv.set(db, "ij:style:Cfun", "fun");
 t(!(await B.shouldInterject(env, db, { chatId: "Cfun", name: "Joe", text: "今天天氣真的很好耶", ts: t0 })), "fun style keeps the higher bar");
 // 判斷結果被截斷（沒有結尾的 }）也照樣插話；之前三分之一的判斷因為這樣作廢
@@ -247,6 +251,11 @@ t(calls.some(c => c.url.endsWith("/message/push") && /排隊回來/.test(JSON.st
 const forged = JSON.stringify({ events: [{ type: "x-speak", webhookEventId: "forged", source: { type: "group", groupId: G }, ask: "亂講" }] });
 const fr = await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body: forged, headers: { "x-line-signature": "bad", "x-from-queue": "1" } }), env: envQ });
 t(fr.status === 401, "a forged speak job is rejected");
+// 每分鐘的 tick 只讀需要的那幾筆（範圍查詢）：前綴相近的 key 不會被誤抓
+await A.kv.set(db, "poke:nowhere", "x"); await A.kv.set(db, "say:nowx", "[]");
+const pkBefore = sentN;
+await B.pokeTick(env, db, Date.now(), async () => { throw new Error("should not speak"); }, async () => { throw new Error("should not say"); });
+t(await A.kv.get(db, "poke:nowhere") === "x" && await A.kv.get(db, "say:nowx") === "[]" && sentN === pkBefore, "look-alike keys are left alone");
 // 正題群（Ben 12/22）：不管誰，講跟創業、賺錢無關的廢話就嗆爆；講正題照一般判斷；同一個人 20 秒內只嗆一次
 await A.kv.set(db, "ij:topic:Ctopic", JSON.stringify({ topic: "創業、賺錢" }));
 const tp0 = Date.now() + 7200e3;
