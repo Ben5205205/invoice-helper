@@ -95,9 +95,12 @@ const pushed = await S.pendingCards(env, db, null);
 const pc = calls.find(c => c.url.endsWith("/message/push"));
 t(pushed === 1 && pc?.auth === "Bearer tmiao" && pc.body.to === "Cg", "pending card pushed with miao token");
 
-// 9. 本月 AI 到 US$80 私訊 Ben 一次（用小幫手）
-sq.prepare("INSERT INTO line_usage(ts,month,kind,chat_id,usd) VALUES(?,?,'ai','Cg',81)").run(Date.now(), new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 7));
+// 9. 本月 AI 到 US$80 私訊 Ben 一次（用小幫手）；花費每 30 分鐘最多算一次（每分鐘算會把 D1 免費額度讀爆）
 calls.length = 0;
+t(!(await U.checkSpendAlert(env, db)), "under the cap: no alert");
+sq.prepare("INSERT INTO line_usage(ts,month,kind,chat_id,usd) VALUES(?,?,'ai','Cg',81)").run(Date.now(), new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 7));
+t(!(await U.checkSpendAlert(env, db)), "spend is not recounted within 30 minutes");
+sq.prepare("UPDATE line_kv SET v='0' WHERE k='alert80:checked'").run();
 t(await U.checkSpendAlert(env, db), "spend alert fires");
 const ap = calls.find(c => c.url.endsWith("/message/push"));
 t(ap?.body.to === "U_ben" && ap.auth === "Bearer tmain" && /US\$8/.test(JSON.stringify(ap.body)), "alert DM to Ben via 小幫手");
