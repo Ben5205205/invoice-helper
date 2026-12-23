@@ -82,13 +82,27 @@ const card = sq.prepare("SELECT k,v FROM line_kv WHERE k LIKE 'roster:card:%'").
 aiOut = { title: "11-08名冊", order: ["NK", "福田︱尊榮富足大老闆", "NB-月繳", "J"], remove: [], split: null, note: "NK 改到最前面" };
 ms = await say("U_ben", "NK 放最前面，不用分份", { quotedMessageId: card.k.slice(12) });
 t(/1\. NK/.test(js(ms)) && /不分份/.test(js(ms)) && /NK 改到最前面/.test(js(ms)), "reconfig by reply " + js(ms).slice(0, 300));
-// 7. 金鑰不對：退回草稿
+// 7. 金鑰過期（Ben 12/23）：不退回草稿，改排隊等 GitHub 每 5 分鐘來拿
 dispatchOk = false; ms = await pb("U_ben", "roster:go:" + job.id); dispatchOk = true;
-t(/叫不起來/.test(js(ms)) && sq.prepare("SELECT status FROM line_roster_jobs").get().status === "draft", "dispatch fail stays draft");
+t(/排進去了/.test(js(ms)) && sq.prepare("SELECT status FROM line_roster_jobs").get().status === "queued", "dispatch fail → queued for the 5-minute pickup " + js(ms));
+sq.prepare("UPDATE line_roster_jobs SET status='draft' WHERE id=?").run(job.id);
+const noKey = { ...env }; delete noKey.GH_DISPATCH_TOKEN;
+t(/排進去了/.test(await RO.goRoster(noKey, db, { chatId: G, id: job.id })) && sq.prepare("SELECT status FROM line_roster_jobs WHERE id=?").get(job.id).status === "queued", "no key at all → queued");
+// 排隊太久才算失敗：排隊中 60 分鐘、做到一半 25 分鐘
+const L0 = (await import(R + "/lib/line.js")).lineClient("t");
+sq.prepare("UPDATE line_roster_jobs SET updated=? WHERE id=?").run(Date.now() - 30 * 60e3, job.id);
+t(await RO.rosterTick(env, db, L0) === 0, "queued 30 minutes is still waiting");
+sq.prepare("UPDATE line_roster_jobs SET status='running' WHERE id=?").run(job.id);
+calls = [];
+t(await RO.rosterTick(env, db, L0) === 1 && sq.prepare("SELECT status FROM line_roster_jobs WHERE id=?").get(job.id).status === "failed", "running 30 minutes is a failure");
+sq.prepare("UPDATE line_roster_jobs SET status='draft', updated=? WHERE id=?").run(Date.now(), job.id);
 // 8. Actions 端點：沒有 GitHub 身分一律拒絕
 const jobEp = await import(R + "/functions/api/roster/job.js");
 const r403 = await jobEp.onRequestGet({ request: new Request("https://x/api/roster/job?id=" + job.id, { headers: { authorization: "Bearer a.b.c" } }), env });
 t(r403.status === 403, "runner needs OIDC");
+const nextEp = await import(R + "/functions/api/roster/next.js");
+const n403 = await nextEp.onRequestGet({ request: new Request("https://x/api/roster/next", { headers: { authorization: "Bearer a.b.c" } }), env });
+t(n403.status === 403, "queue check needs OIDC too");
 // 9. 做好：推播下載卡
 const L = (await import(R + "/lib/line.js")).lineClient("t");
 calls = [];
