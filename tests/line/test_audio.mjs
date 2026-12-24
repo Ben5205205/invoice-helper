@@ -125,6 +125,15 @@ gasMode = "ok";
 // 卡片欄位長度
 const labels = JSON.stringify(card).match(/"label":"[^"]*"/g); t(labels.every(l => l.length - 10 <= 20), "labels ≤20");
 
+// 7. 逐字稿放哪：有別人的群組 → 共用資料夾（知道連結可看）；私人助理群、私訊 → 會議逐字稿
+{ const A = await import(R + "/lib/audio.js"), tx = { text: "[00:01] 說話者 A：好", seconds: 60, speakers: true };
+  sq.prepare("INSERT INTO line_kv VALUES('private:Cp1','1')").run();
+  const where = async chatId => { calls = []; await A.saveTranscript(env, db, { chatId, chatName: "x", userId: "U_amy", userName: "Amy", t: tx }); return calls.filter(c => c.url.startsWith("https://gas.example")).map(c => c.body.fn + ":" + (c.body.args[2] || "")).join(); };
+  t(await where("Cg9") === "saveDoc:群組共用（知道連結可看）", "group transcript into shared folder");
+  t(await where("Cp1") === "saveTranscript:", "private group transcript stays");
+  t(await where("U_amy") === "saveTranscript:", "1:1 transcript stays");
+  gasMode = "old"; t(await where("Cg9") === "saveDoc:群組共用（知道連結可看）,saveTranscript:", "old Apps Script falls back"); gasMode = "ok"; }
+
 // 5. 小助理工具 read_transcript
 const { runToolForTest } = await import(R + "/lib/assistant.js").then(m => ({ runToolForTest: m.runTool })).catch(() => ({}));
 if (runToolForTest) { const x = await runToolForTest({ env, db, chatId: "Cg1", userId: "U_amy" }, "read_transcript", {}); t(x.text && /說話者/.test(x.text), "read_transcript tool"); }
