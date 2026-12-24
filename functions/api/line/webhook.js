@@ -135,7 +135,8 @@ async function handle(env, ev, origin) {
       // 名冊確認卡：確定製作／取消（開了名冊的群組，大家都可以按；12/9）
       const ro = d.match(/^roster:(go|no):(\w+)$/);
       if (ro) {
-        if (!(await isAdmin(db, userId)) && !(group && (await rosterOn(db, chatId)))) return reply("名冊只有 Ben 能確定。");
+        if (group && !(await rosterOn(db, chatId))) return;   // 沒開名冊的群組（朋友群、娛樂群，Ben 12/24）：舊卡片按了也不理、不回話
+        if (!group && !(await isAdmin(db, userId))) return reply("名冊只有 Ben 能確定。");
         if (ro[1] === "no") { await db.prepare("UPDATE line_roster_jobs SET status='cancelled', updated=? WHERE id=? AND chat_id=? AND status='draft'").bind(Date.now(), ro[2], chatId).run(); return reply("好，這份名冊取消。"); }
         return reply(await goRoster(env, db, { chatId, id: ro[2] }));
       }
