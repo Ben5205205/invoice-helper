@@ -95,10 +95,10 @@ reply = "好。";
 await send("U_ben", "小孔明，明天誰到？", "Cwork");
 t(sysOf(chatted()).includes("跟男同事一樣真心敬重") && !sysOf(chatted()).includes("小小撩撥"), "work-group persona used");
 // 預設個性（Ben 12/21）：沒設定的群組、新群組一律孔明損友版；黃腔只在標記全是男生的群
-t(A.personaOf(null) === "zhugeroast" && A.personaOf("charm") === "zhugeroast" && A.personaOf("off") === "off" && A.personaOf("zhuge") === "zhuge", "default persona is roast");
+t(A.personaOf(null) === "kangminwork" && A.personaOf("charm") === "kangminwork" && A.personaOf("off") === "off" && A.personaOf("zhuge") === "zhuge", "default persona is the normal 馬康敏");
 reply = "好。";
 await send("U_ben", "小孔明，在嗎", "Cnew");
-t(/你就是諸葛亮/.test(sysOf(chatted())) && /言之有物/.test(sysOf(chatted())) && /不開黃腔/.test(sysOf(chatted())) && !/這群全是男生/.test(sysOf(chatted())), "new group gets roast persona, no dirty jokes");
+t(/你是馬康敏/.test(sysOf(chatted())) && /微帶韻味的少婦/.test(sysOf(chatted())) && /沒有任何性暗示/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())), "new group gets the normal 馬康敏, no innuendo") ;
 sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("men:" + G, "1");
 await send("U_gua", "小孔明，在嗎");
 t(/這群全是男生/.test(sysOf(chatted())) && !/不開黃腔/.test(sysOf(chatted())), "all-male group keeps dirty jokes");
@@ -117,7 +117,7 @@ await send("U_ben", "小孔明，在嗎", "Cmadam");
 t(/馬夫人/.test(sysOf(chatted())) && /不講性暗示/.test(sysOf(chatted())) && !/推到最滿/.test(sysOf(chatted())) && !/骨子裡極其淫蕩/.test(sysOf(chatted())) && !/那些夜裡的事/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())), "madam clean version in unmarked group");
 sq.prepare("INSERT OR REPLACE INTO line_kv VALUES(?,?)").run("men:Cmadam", "1");
 await send("U_ben", "小孔明，在嗎", "Cmadam");
-t(/推到最滿/.test(sysOf(chatted())) && /骨子裡極其淫蕩/.test(sysOf(chatted())) && /粗俗就輸了/.test(sysOf(chatted())) && /［撩法/.test(sysOf(chatted())) && /直接描寫性行為/.test(sysOf(chatted())) && /馬康敏/.test(sysOf(chatted())) && /未成年一律不碰/.test(sysOf(chatted())) && /絕不為了討罵故意答錯/.test(sysOf(chatted())), "madam adult hints only in all-male group");
+t(/推到最滿/.test(sysOf(chatted())) && /骨子裡極其淫蕩/.test(sysOf(chatted())) && /粗俗就輸了/.test(sysOf(chatted())) && /反差是你最厲害的一招/.test(sysOf(chatted())) && /照原著拿捏康敏/.test(sysOf(chatted())) && /杏子林/.test(sysOf(chatted())) && /［撩法/.test(sysOf(chatted())) && /直接描寫性行為/.test(sysOf(chatted())) && /馬康敏/.test(sysOf(chatted())) && /未成年一律不碰/.test(sysOf(chatted())) && /絕不為了討罵故意答錯/.test(sysOf(chatted())), "madam adult hints only in all-male group");
 // 撩法（Ben 12/24：要有新意、不要一直重複）：［撩法：…］拿掉、記下來；下一次回話看得到用過哪些
 reply = "（以扇掩唇）公子這話……妾身記下了。\n［撩法：以扇掩唇裝記仇］";
 ms = await send("U_ben", "小孔明，夫人今天好美", "Cmadam");
@@ -131,9 +131,10 @@ t(!ms.some(m => m.type === "flex"), "no feature menu in madam group");
 t(B.defaultStyle("kangmin") === "madam" && B.defaultStyle("zhugeroast") === "roast" && B.defaultStyle("zhuge") === null, "madam has her own interjection pace");
 // 沒設插話方式的群組：個性是孔明就用嘴賤插話；嗆要有料
 bodies = [];
+await A.kv.set(db, "persona:Cnew2", "zhugeroast");   // 孔明損友版的群組（現在要明確設定；預設是正常版馬康敏）
 await B.shouldInterject(env, db, { chatId: "Cnew2", name: "阿明", text: "地球是平的啦你們都被騙了", ts: Date.now() });
 const g2 = bodies.find(b => b.max_tokens === 600);
-t(g2 && /嘴最賤/.test(sysOf(g2)) && /沒料就不接/.test(sysOf(g2)) && /講正事/.test(sysOf(g2)), "default interjection is roast, with substance");
+t(g2 && /嘴最賤/.test(sysOf(g2)) && /沒料就不接/.test(sysOf(g2)) && /講正事/.test(sysOf(g2)), "roast group interjects with substance");
 t(/言之有物/.test(B.interjectAsk("阿明", "x", { roast: true, kind: "吐槽", why: "y" })), "roast interjection has substance");
 // 預算上限可以從 kv 調（Ben：不在乎費用）；超過上限才停插話、讀檔
 const U = await import(R + "/lib/usage.js"), AU = await import(R + "/lib/audio.js");
@@ -149,10 +150,11 @@ t(!(await B.interjectOn(db, "Cvend")) && (await B.interjectOn(db, "Cfriends")), 
 { const body = JSON.stringify({ events: [{ webhookEventId: "ejoin", replyToken: "rt", timestamp: Date.now(), type: "join", source: { type: "group", groupId: "Cjoined" } }] }); calls = [];
   await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body, headers: { "x-line-signature": createHmac("sha256", "s").update(body).digest("base64"), "x-from-queue": "1" } }), env });
   const greet = calls.filter(c => c.url.endsWith("/message/reply")).flatMap(c => c.body.messages)[0]?.text || "";
-  t((await A.kv.get(db, "boost:Cjoined")) === "1" && /小孔明|亮/.test(greet) && !/小幫手|😊/.test(greet), "new group: full mode on, 孔明 greeting: " + greet); }
+  t((await A.kv.get(db, "boost:Cjoined")) === "1" && /馬康敏|康敏/.test(greet) && !/小幫手|😊|亮/.test(greet), "new group: full mode on, 馬康敏 greeting: " + greet); }
 // 嗆人群（Ben 12/21 主動出擊；12/23 改：話太多，不用每句都回）：短句也看、有人講到他一定接；真的跟他有關或有明確吐槽點才接，兩次之間至少 2 分鐘
 gateReply = { speak: true, kind: "吐槽", why: "有人在講亮", confidence: 0.4 };
 bodies = []; const t0 = Date.now();
+for (const c of ["Cpounce", "Ctrunc", "Cquiet"]) await A.kv.set(db, "persona:" + c, "zhugeroast");
 t(!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "變態", ts: t0 - 600e3 })), "roast skips low-confidence lines");
 gateReply = { speak: true, kind: "吐槽", why: "有人在講亮", confidence: 0.6 };
 bodies = [];
@@ -185,6 +187,7 @@ gateReply = { speak: false, kind: "吐槽", why: "", confidence: 0.2 };
 // 變態給他們看、講話帶點發狂（Ben 12/22）
 const zr2 = A.groupPersona("zhugeroast", "Ben", false);
 t(zr2.includes("就變態給他們看") && zr2.includes("search_chat") && zr2.includes("不要編") && zr2.includes("發狂") && zr2.includes("走火入魔"), "persona: unhinged and creepy-omniscient, no making things up");
+await A.kv.set(db, "persona:Cpervy", "zhugeroast");
 bodies = []; await B.shouldInterject(env, db, { chatId: "Cpervy", name: "Stanley", text: "這東西太變態了", ts: Date.now() });
 t(/變態就變態給他們看/.test(sysOf(bodies.find(b => b.max_tokens === 600))), "gate: called 變態 → lean in");
 // 主動開口：沒有回覆權杖，直接推播（費用不重要）
