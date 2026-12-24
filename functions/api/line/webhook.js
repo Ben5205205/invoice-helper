@@ -10,7 +10,7 @@ import { gas, getBook, saveBook, admins, isAdmin, settlePending } from "../../..
 import { buildReport, reportText, recordPush } from "../../../lib/usage.js";
 import { adminFor, decisionCard, newDecision, toAdmin, watchAdmin } from "../../../lib/escalate.js";
 import { normStore, facts, sampleCard } from "../../../lib/billstats.js";
-import { isPrivate, archive, addPending, saveCmd, savePending, fileMessages } from "../../../lib/vault.js";
+import { isPrivate, archive, addPending, saveCmd, savePending, fileMessages, sharedChat } from "../../../lib/vault.js";
 import { staffOn, watchStaff } from "../../../lib/staffing.js";
 import { rosterOn, sheetLink, startRoster, goRoster } from "../../../lib/roster.js";
 import { callsName, stripName, isForBot, buildProfile } from "../../../lib/address.js";
@@ -611,11 +611,14 @@ async function bookCommand(env, db, chatId, c, userId) {
       try { info = await gas(env, "createLog", title, LOG_HEADERS); }
       catch (e) { if (!/unknown function/.test(e.message)) throw e; info = await gas(env, "createBook", title); note = "\n（Apps Script 還沒更新，先用記帳表的欄位建立；直接改第一列的欄位名稱就好）"; }
     } else info = await gas(env, "createBook", title);
+    // 有別人的群組：小幫手新建的表直接開成知道連結可看；表要留在主資料夾小幫手才寫得進去，所以不搬家。綁定現成的表不動（Ben 12/24）
+    let open = false;
+    if (!url && info?.id && (await sharedChat(db, chatId))) open = await gas(env, "shareSheet", info.id).then(() => true, e => (console.log("shareSheet", e.message), false));
     await saveBook(db, chatId, info, userId);
     await kv.set(db, "booktype:" + chatId, log ? "log" : "book");
     const how = log ? "大家可以 @我 說「記一筆：標題 A/B 測試，A 版 CTR 2.1%、B 版 1.4%，結論 A 勝」，或傳報表後 @我 說「把結果記下來」。"
       : "大家可以 @我 說「記帳：碳粉 2 盒 3,200」，或傳單據照片後 @我 說「記這張」。";
-    return `✓ ${url ? "已綁定" : "已建立"}${kind}「${info.name}」（分頁：${info.tab}）\n欄位：${info.headers.join("、")}\n${info.url}\n\n${how}` + (url ? "" : "\n要改欄位，直接改第一列的欄位名稱就好。") + note;
+    return `✓ ${url ? "已綁定" : "已建立"}${kind}「${info.name}」（分頁：${info.tab}）\n欄位：${info.headers.join("、")}\n${info.url}${open ? "\n（知道連結的人都能看，群組的人點了就能開）" : ""}\n\n${how}` + (url ? "" : "\n要改欄位，直接改第一列的欄位名稱就好。") + note;
   } catch (e) { return "設定沒有成功：" + e.message; }
 }
 
