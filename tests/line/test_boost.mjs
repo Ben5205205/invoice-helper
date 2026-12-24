@@ -142,4 +142,10 @@ imgMode = "forbidden"; t(/通知管理員/.test((await A.runTool({ ...ictx, card
 await A.kv.set(db, "img:max", "2"); imgMode = "ok"; t(/上限/.test((await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "x" })).error || ""), "image daily cap");
 t(A.groupPersona("zhugeroast", "Ben", false).includes("draw_image") && A.groupPersona("zhugeroast", "Ben", false).includes("不畫成性感"), "persona drawing rules");
 globalThis.fetch = prevFetch;
+// 群組頭像網址（sender.iconUrl）：kv icon:<名稱> 的 PNG；名稱不對、沒有就 404
+{ const IC = await import(R + "/functions/api/line/icon/[name].js");
+  await A.kv.set(db, "icon:madam", Buffer.from([137, 80, 78, 71, 1, 2, 3]).toString("base64"));
+  const r1 = await IC.onRequestGet({ params: { name: "madam.png" }, env: { DB: db } }), b1 = new Uint8Array(await r1.arrayBuffer());
+  t(r1.status === 200 && r1.headers.get("content-type") === "image/png" && b1[0] === 137 && b1.length === 7, "icon served as png");
+  t((await IC.onRequestGet({ params: { name: "../x" }, env: { DB: db } })).status === 404 && (await IC.onRequestGet({ params: { name: "nope.png" }, env: { DB: db } })).status === 404, "icon 404s"); }
 console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
