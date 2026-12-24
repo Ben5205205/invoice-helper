@@ -54,13 +54,15 @@ t(js(ord) === js(["福田︱尊榮富足大老闆", "NK", "NB-月繳", "J"]), "d
 const ap = RO.applyConfig(plans, { order: ord, remove: [{ name: "胡靖韋", plan: "" }, { name: "不存在", plan: "" }] });
 t(ap.plans[0].names.join() === "劉雅菱,曾寶儀" && ap.plans[3].names.join() === "林一,張三" && ap.missing.join() === "不存在", "apply " + js(ap));
 sq.prepare("INSERT INTO line_kv VALUES(?, '1')").run("staff:on:" + G);   // 名冊群組同時也是疏文人員群組
-// 3. 每個群組預設可以做名冊；同事貼連結也做（12/9）；說「關閉名冊」就不做
+// 3. 名冊是工作功能（Ben 12/24）：沒開名冊的群組（朋友群、娛樂群）貼試算表不做；Ben 說「開啟名冊」後同事貼連結也做（12/9）；說「關閉名冊」就不做
 const link = "https://docs.google.com/spreadsheets/d/1lPglD_WsRwb_quNhDmgGyY32SA6uo1-xZs7PxClu6HU/edit?gid=2120649206#gid=2120649206";
+t(!(await say("U_amy", link)).length && !(await say("U_ben", link)).length && !sq.prepare("SELECT 1 FROM line_roster_jobs").get(), "no roster unless the group turned it on");
+t(/只有 Ben/.test(js(await say("U_amy", "@小幫手 開啟名冊", { mention: { mentionees: [{ index: 0, length: 4, isSelf: true }] } }))), "only admin can enable");
+t(/可以做名冊/.test(js(await say("U_ben", "@小幫手 開啟名冊", { mention: { mentionees: [{ index: 0, length: 4, isSelf: true }] } }))), "enable");
 t(/名冊確認/.test(js(await say("U_amy", link))), "member link also makes roster");
 t(/不再做名冊/.test(js(await say("U_ben", "@小幫手 關閉名冊", { mention: { mentionees: [{ index: 0, length: 4, isSelf: true }] } }))), "disable");
 t(!(await say("U_ben", link)).length, "off after disable");
-t(/只有 Ben/.test(js(await say("U_amy", "@小幫手 開啟名冊", { mention: { mentionees: [{ index: 0, length: 4, isSelf: true }] } }))), "only admin can enable");
-t(/可以做名冊/.test(js(await say("U_ben", "@小幫手 開啟名冊", { mention: { mentionees: [{ index: 0, length: 4, isSelf: true }] } }))), "enable");
+t(/可以做名冊/.test(js(await say("U_ben", "@小幫手 開啟名冊", { mention: { mentionees: [{ index: 0, length: 4, isSelf: true }] } }))), "enable again");
 // 4. 貼連結＋交代 → 讀那一頁、確認卡
 aiOut = { title: "11-08名冊", order: ["福田︱尊榮富足大老闆", "NK", "NB-月繳", "J"], remove: [{ name: "胡靖韋", plan: "福田︱尊榮富足大老闆" }], split: { parts: 2, first_extra: 1, company_weight: 2 }, note: "" };
 let ms = await say("U_ben", "11/08 名冊，刪掉胡靖韋，分兩份第一份多 1 " + link);
@@ -96,6 +98,10 @@ sq.prepare("UPDATE line_roster_jobs SET status='running' WHERE id=?").run(job.id
 calls = [];
 t(await RO.rosterTick(env, db, L0) === 1 && sq.prepare("SELECT status FROM line_roster_jobs WHERE id=?").get(job.id).status === "failed", "running 30 minutes is a failure");
 sq.prepare("UPDATE line_roster_jobs SET status='draft', updated=? WHERE id=?").run(Date.now(), job.id);
+// 沒開名冊的群組（朋友群、娛樂群，Ben 12/24）：舊卡片的按鈕按了也不理、不回話
+sq.prepare("UPDATE line_kv SET v='0' WHERE k=?").run("roster:on:" + G);
+t(!(await pb("U_amy", "roster:go:" + job.id)).length && !(await pb("U_ben", "roster:go:" + job.id)).length && sq.prepare("SELECT status FROM line_roster_jobs WHERE id=?").get(job.id).status === "draft", "roster off: card buttons do nothing");
+sq.prepare("UPDATE line_kv SET v='1' WHERE k=?").run("roster:on:" + G);
 // 8. Actions 端點：沒有 GitHub 身分一律拒絕
 const jobEp = await import(R + "/functions/api/roster/job.js");
 const r403 = await jobEp.onRequestGet({ request: new Request("https://x/api/roster/job?id=" + job.id, { headers: { authorization: "Bearer a.b.c" } }), env });
