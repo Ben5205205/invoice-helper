@@ -262,7 +262,7 @@ async function handle(env, ev, origin) {
   // ---- 快速指令（不用 AI、不計費）----
   const c = command ?? text;
   // 孔明損友版的群組：不亮功能表，讓它自己用角色的口吻打太極（Ben：不要讓大家知道它會做什麼、不會做什麼）
-  if (/^(說明|help|怎麼用|使用說明|你會什麼|你會做什麼|功能|\?|？)$/i.test(c) && !(group && personaOf(await kv.get(db, "persona:" + chatId)) === "zhugeroast"))
+  if (/^(說明|help|怎麼用|使用說明|你會什麼|你會做什麼|功能|\?|？)$/i.test(c) && !(group && ["zhugeroast", "kangmin"].includes(personaOf(await kv.get(db, "persona:" + chatId)))))
     return ev.replyToken ? line.reply(ev.replyToken, [helpCard(group, { keepDays: KEEP_DAYS, split: group && (await splitOn(db, chatId)) })]).catch(() => reply(group ? HELP_GROUP : HELP_USER)) : null;
   if (/^(店家(清單|列表|資料)|所有店家|有哪些店[?？]?)$/.test(c)) return reply(await storeListText(db));
   if (combineCmd(c) && ev.replyToken) { const cc = await combinedForChat(db, chatId, origin).catch(() => null); if (cc) return line.reply(ev.replyToken, [cc]).catch(e => console.log("combine", e.message)); }
