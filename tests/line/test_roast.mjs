@@ -114,13 +114,21 @@ t(ms.some(m => m.type === "flex" || /小孔明|小幫手/.test(m.text || "")), "
 // 馬夫人（Ben 12/24）：全是男生的群才有成人暗示、其他群乾淨版；一樣不亮功能表；插話用朋友群的方式（不嗆人）
 sq.prepare("INSERT OR REPLACE INTO line_kv VALUES(?,?)").run("persona:Cmadam", "kangmin");
 await send("U_ben", "小孔明，在嗎", "Cmadam");
-t(/馬夫人/.test(sysOf(chatted())) && /不講性暗示/.test(sysOf(chatted())) && !/可以有成人雙關/.test(sysOf(chatted())) && !/那些夜裡的事/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())), "madam clean version in unmarked group");
+t(/馬夫人/.test(sysOf(chatted())) && /不講性暗示/.test(sysOf(chatted())) && !/推到最滿/.test(sysOf(chatted())) && !/骨子裡極其淫蕩/.test(sysOf(chatted())) && !/那些夜裡的事/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())), "madam clean version in unmarked group");
 sq.prepare("INSERT OR REPLACE INTO line_kv VALUES(?,?)").run("men:Cmadam", "1");
 await send("U_ben", "小孔明，在嗎", "Cmadam");
-t(/可以有成人雙關/.test(sysOf(chatted())) && /不露骨/.test(sysOf(chatted())) && /未成年一律不碰/.test(sysOf(chatted())) && /絕不為了討罵故意答錯/.test(sysOf(chatted())), "madam adult hints only in all-male group");
+t(/推到最滿/.test(sysOf(chatted())) && /骨子裡極其淫蕩/.test(sysOf(chatted())) && /粗俗就輸了/.test(sysOf(chatted())) && /［撩法/.test(sysOf(chatted())) && /直接描寫性行為/.test(sysOf(chatted())) && /馬康敏/.test(sysOf(chatted())) && /未成年一律不碰/.test(sysOf(chatted())) && /絕不為了討罵故意答錯/.test(sysOf(chatted())), "madam adult hints only in all-male group");
+// 撩法（Ben 12/24：要有新意、不要一直重複）：［撩法：…］拿掉、記下來；下一次回話看得到用過哪些
+reply = "（以扇掩唇）公子這話……妾身記下了。\n［撩法：以扇掩唇裝記仇］";
+ms = await send("U_ben", "小孔明，夫人今天好美", "Cmadam");
+{ const said = ms.map(m => m.text || "").join("");
+  t(/妾身記下了/.test(said) && !/撩法/.test(said) && (await B.usedTeases(db, "Cmadam")).map(x => x.p).join() === "以扇掩唇裝記仇", "tease tag hidden and recorded: " + said); }
+reply = "好。";
+await send("U_ben", "小孔明，再說一次", "Cmadam");
+t(/你最近已經用過的撩法/.test(sysOf(chatted())) && /以扇掩唇裝記仇/.test(sysOf(chatted())), "next reply sees used teases");
 ms = await send("U_ben", "說明", "Cmadam");
 t(!ms.some(m => m.type === "flex"), "no feature menu in madam group");
-t(B.defaultStyle("kangmin") === "fun" && B.defaultStyle("zhugeroast") === "roast" && B.defaultStyle("zhuge") === null, "madam interjects like a friend group");
+t(B.defaultStyle("kangmin") === "madam" && B.defaultStyle("zhugeroast") === "roast" && B.defaultStyle("zhuge") === null, "madam has her own interjection pace");
 // 沒設插話方式的群組：個性是孔明就用嘴賤插話；嗆要有料
 bodies = [];
 await B.shouldInterject(env, db, { chatId: "Cnew2", name: "阿明", text: "地球是平的啦你們都被騙了", ts: Date.now() });
@@ -156,6 +164,16 @@ t(!!(await B.shouldInterject(env, db, { chatId: "Cpounce", name: "Joe", text: "�
 gateReply = { speak: true, kind: "吐槽", why: "有人在講亮", confidence: 0.55 };
 await A.kv.set(db, "ij:style:Cfun", "fun");
 t(!(await B.shouldInterject(env, db, { chatId: "Cfun", name: "Joe", text: "今天天氣真的很好耶", ts: t0 })), "fun style keeps the higher bar");
+// 馬康敏的插話（Ben 12/24：別限制太死，不然群組很無聊）：門檻 0.45、隔 1 分鐘、大家聊了幾句就提醒她找機會接
+await A.kv.set(db, "persona:Cmd", "kangmin");
+for (let i = 0; i < 5; i++) sq.prepare("INSERT INTO line_msgs(chat_id,name,text,ts) VALUES(?,?,?,?)").run("Cmd", "Joe", "今晚要不要喝一杯 " + i, t0 - 300e3 + i * 1000);
+gateReply = { speak: true, kind: "撩", why: "大家聊開了", confidence: 0.5 }; bodies = [];
+const dm1 = await B.shouldInterject(env, db, { chatId: "Cmd", name: "Joe", text: "好啊", ts: t0 });
+const mp = bodies.find(b => b.max_tokens === 600);
+t(!!dm1 && !dm1.roast && /大家聊了幾句之後就找機會接一句/.test(sysOf(mp)) && /已經聊了好幾句/.test(sysOf(mp)) && /一定接，這正是你的機會/.test(sysOf(mp)), "madam speaks up after a few messages");
+t(!(await B.shouldInterject(env, db, { chatId: "Cmd", name: "Joe", text: "那幾點", ts: t0 + 30e3 })) && !!(await B.shouldInterject(env, db, { chatId: "Cmd", name: "Joe", text: "那幾點", ts: t0 + 65e3 })), "madam waits 1 minute between interjections");
+gateReply = { speak: true, kind: "撩", why: "x", confidence: 0.4 };
+t(!(await B.shouldInterject(env, db, { chatId: "Cmd", name: "Joe", text: "那幾點", ts: t0 + 200e3 })), "madam still skips low-confidence lines");
 // 判斷結果被截斷（沒有結尾的 }）也照樣插話；之前三分之一的判斷因為這樣作廢
 gateReply = '{"speak":true,"confidence":0.8,"kind":"吐槽","why":"Ian 說訊息被看光，亮要嗆他那些訊息根本沒營養，看了還傷眼';
 bodies = [];
