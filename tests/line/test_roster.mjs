@@ -120,4 +120,9 @@ const before2 = sq.prepare("SELECT COUNT(*) n FROM line_roster_jobs").get().n;
 sq.prepare("UPDATE line_roster_jobs SET status='done'").run();
 ms = await say("U_ben", "拆成兩分，第一份多15個名字，公司名算兩個。");
 t(sq.prepare("SELECT COUNT(*) n FROM line_roster_jobs").get().n === before2 + 1 && /名冊確認/.test(js(ms)), "no quote: uses latest roster " + js(ms).slice(0, 150));
+// 名冊 PDF 放哪：有別人的群組 → 共用資料夾；私人助理群 → 原本的「疏文名冊」
+{ sq.prepare("INSERT INTO line_kv VALUES('private:Cmine','1')").run();
+  const dir = async chat_id => { calls = []; await RO.saveRosterFile({ DB: db }, db, { chat_id, config: JSON.stringify({ title: "12-24名冊" }), tab: "x" }, "12-24名冊.pdf", new Uint8Array([37, 80, 68, 70]), "https://x"); return calls.find(c => c.body?.fn === "saveFile")?.body.args[3]; };
+  t(await dir(G) === "群組共用（知道連結可看）/疏文名冊/12-24名冊", "group roster into shared folder");
+  t(await dir("Cmine") === "疏文名冊/12-24名冊", "private group roster stays"); }
 console.log(`${ok} passed, ${bad} failed`);
