@@ -1,8 +1,5 @@
-// LINE 小助理（Apps Script）— 會議逐字稿、報告、紀錄表
-// 貼到 Apps Script 專案「LINE 小助理」的「逐字稿」檔案（整段取代原本內容）；原本的「程式碼」不用動。
-// 存檔後執行一次 authorizeDocs，再「部署 → 管理部署作業 → 編輯 → 版本：新版本 → 部署」。
-
-// 把這裡的功能登記到「程式碼」裡的 API_（這個檔案要排在「程式碼」後面）
+// 備份：Apps Script 專案「Ben LINE Gmail」的「逐字稿」檔案（2026-12-24 第 6 版）。整段貼回「逐字稿」檔案即可還原；「程式碼」不要動。
+// LINE 小助理（Apps Script）— 會議逐字稿、報告、紀錄表、讀雲端檔案
 try {
   API_.saveTranscript = saveTranscript_;
   API_.saveDoc = saveDoc_;
@@ -10,6 +7,7 @@ try {
   API_.readFile = readFile_;
   API_.saveFile = saveFile_;
   API_.readTab = readTab_;
+  API_.shareSheet = shareSheet_;
 } catch (e) { Logger.log('請把這個檔案拖到「程式碼」下面'); }
 
 function subFolder_(name) {
@@ -17,7 +15,6 @@ function subFolder_(name) {
   return it.hasNext() ? it.next() : parent.createFolder(name);
 }
 
-/* 逐字稿存成 Google 文件，放在「LINE 小助理｜廠商帳 / 會議逐字稿」資料夾 */
 function saveTranscript_(title, text) {
   var doc = DocumentApp.create(String(title || '會議逐字稿').slice(0, 120));
   doc.getBody().setText(String(text || '').slice(0, 900000));
@@ -26,11 +23,11 @@ function saveTranscript_(title, text) {
   return { id: doc.getId(), url: doc.getUrl(), name: doc.getName() };
 }
 
-/* 報告存成有格式的 Google 文件：「# 」大標、「## 」小標、「- 」條列、「| 欄 | 欄 |」表格 */
 function saveDoc_(title, text, folderName) {
   var doc = DocumentApp.create(String(title || '報告').slice(0, 120)), body = doc.getBody();
   var lines = String(text || '').slice(0, 900000).split('\n'), i = 0;
   var isRow = function (l) { return /^\s*\|.*\|\s*$/.test(l); };
+  var clean = function (s) { return s.replace(/\*\*(.+?)\*\*/g, '$1'); };
   while (i < lines.length) {
     var l = lines[i];
     if (isRow(l)) {
@@ -49,7 +46,6 @@ function saveDoc_(title, text, folderName) {
       }
       continue;
     }
-    var clean = function (s) { return s.replace(/\*\*(.+?)\*\*/g, '$1'); };
     if (/^# /.test(l)) body.appendParagraph(clean(l.slice(2))).setHeading(DocumentApp.ParagraphHeading.HEADING1);
     else if (/^## /.test(l)) body.appendParagraph(clean(l.slice(3))).setHeading(DocumentApp.ParagraphHeading.HEADING2);
     else if (/^### /.test(l)) body.appendParagraph(clean(l.slice(4))).setHeading(DocumentApp.ParagraphHeading.HEADING3);
@@ -58,14 +54,12 @@ function saveDoc_(title, text, folderName) {
     else body.appendParagraph(clean(l));
     i++;
   }
-  // 新文件開頭會有一段空白，刪掉
   if (body.getNumChildren() > 1 && body.getChild(0).getType() === DocumentApp.ElementType.PARAGRAPH && body.getChild(0).asParagraph().getText() === '') body.removeChild(body.getChild(0));
   doc.saveAndClose();
   DriveApp.getFileById(doc.getId()).moveTo(subFolder_(String(folderName || '報告')));
   return { id: doc.getId(), url: doc.getUrl(), name: doc.getName() };
 }
 
-/* 建一張紀錄表（例如 A/B 測試紀錄），放在「LINE 小助理｜廠商帳」資料夾 */
 function createLog_(title, headers) {
   var h = (headers && headers.length) ? headers : ['日期', '項目', '內容', '結果', '備註', '記錄人', '原始訊息', '記錄時間'];
   var ss = SpreadsheetApp.create('紀錄表｜' + String(title || '群組').slice(0, 80)), s = ss.getSheets()[0];
@@ -78,8 +72,21 @@ function createLog_(title, headers) {
   return info_(ss, s);
 }
 
-/* 讀 Google 雲端的檔案（文件、試算表、簡報、上傳的 Word／Excel／PDF…）。
-   onlyShared＝true 時只讀「知道連結的人都能檢視」的檔案（非管理員叫小幫手讀時） */
+/* 有別人的群組裡新建的記帳表、紀錄表：直接把那張表設成「知道連結的人都能檢視」（Ben 12/24）。
+   表要直接放在主資料夾裡小幫手才寫得進去（見「程式碼」的 open_），所以不搬家。
+   只改：直接放在主資料夾、是 Google 試算表、10 分鐘內剛建好的；其他一律拒絕（Ben 自己的檔案不會被改）。 */
+function shareSheet_(idOrUrl) {
+  var id = String(idOrUrl || '').replace(/^.*\/d\/([\w-]{20,}).*$/, '$1');
+  if (!/^[\w-]{20,}$/.test(id)) throw new Error('試算表連結格式不對');
+  var file = DriveApp.getFileById(id), folderId = folder_().getId(), inside = false, parents = file.getParents();
+  while (parents.hasNext()) if (parents.next().getId() === folderId) inside = true;
+  if (!inside) throw new Error('不在小幫手的資料夾裡，不改權限');
+  if (file.getMimeType() !== MimeType.GOOGLE_SHEETS) throw new Error('不是 Google 試算表，不改權限');
+  if (Date.now() - file.getDateCreated().getTime() > 10 * 60 * 1000) throw new Error('不是剛建好的表，不改權限');
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return { id: id, shared: true };
+}
+
 function readFile_(idOrUrl, onlyShared) {
   var m = String(idOrUrl || '').match(/[-\w]{25,}/);
   if (!m) throw new Error('連結格式不對');
@@ -105,7 +112,13 @@ function readFile_(idOrUrl, onlyShared) {
   return { name: fname, kind: 'blob', mime: blob.getContentType(), data: Utilities.base64Encode(bytes) };
 }
 
-/* 私人助理群傳的照片、檔案存進「LINE 小助理｜廠商帳 / 私人存檔 / 年-月」 */
+function authorizeDocs() {
+  var d = DocumentApp.create('權限測試（可刪）');
+  DriveApp.getFileById(d.getId()).setTrashed(true);
+  Logger.log('好了，Google 文件權限已開通。');
+}
+
+// 私人助理群的照片、檔案存到「LINE 小助理｜廠商帳 / 私人存檔 / 年-月」
 function saveFile_(name, mime, b64, path) {
   var folder = folder_();
   String(path || '私人存檔').split('/').forEach(function (p) {
@@ -126,11 +139,4 @@ function readTab_(id, gid) {
   if (!sh) throw new Error('找不到這一頁');
   var r = Math.min(sh.getLastRow(), 6000), c = Math.min(sh.getLastColumn(), 200);
   return { title: ss.getName(), name: sh.getName(), rows: r && c ? sh.getRange(1, 1, r, c).getDisplayValues() : [] };
-}
-
-/* 第一次貼上後執行一次，讓 Google 要求「建立文件」的權限 */
-function authorizeDocs() {
-  var d = DocumentApp.create('權限測試（可刪）');
-  DriveApp.getFileById(d.getId()).setTrashed(true);
-  Logger.log('好了，Google 文件權限已開通。');
 }
