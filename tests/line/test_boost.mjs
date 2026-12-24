@@ -97,6 +97,15 @@ await L.lineClient("x").push("C9", [L.textMessage("推播")]);
 t(pushes.at(-1)?.messages?.[0]?.sender?.iconUrl === "https://taxtools.tw/assets/kongming.png", "branded push");
 await L.lineClient("x").push("C1", [L.textMessage("一般群組")]);
 t(!pushes.at(-1)?.messages?.[0]?.sender, "other groups keep the normal name");
+// 12/24：帳號名稱鎖到 12/28，先讓每個聊天室預設都顯示「馬康敏」（sender:default）；聊天室自己的設定優先，設成 {} 表示這裡不換
+await A.kv.set(db, "sender:default", JSON.stringify({ name: "馬康敏", iconUrl: "https://taxtools.tw/api/line/icon/kangmin.png" }));
+await A.kv.set(db, "sender:C8", "{}");
+const sdA = await L.senderOf(db, "C1"), sd9 = await L.senderOf(db, "C9"), sd8 = await L.senderOf(db, "C8"), sdU = await L.senderOf(db, "Uprivate");
+t(sdA?.name === "馬康敏" && /kangmin\.png$/.test(sdA.iconUrl) && sd9?.name === "小孔明" && sd8 === null && sdU?.name === "馬康敏", "default name for every chat; a chat's own setting wins");
+await L.lineClient("x").push("C1", [L.textMessage("預設")]);
+t(pushes.at(-1)?.messages?.[0]?.sender?.name === "馬康敏", "default name on pushes too");
+await db.prepare("DELETE FROM line_kv WHERE k IN ('sender:default','sender:C8')").run();
+t(!(await L.senderOf(db, "C1")), "no default, no overlay");
 L.lineHooks.senderFor = null;
 // 帳號改名小孔明：送出的文字、卡片上的「小幫手」換成小孔明，按鈕送出的指令不動
 const rn = L.renamed([L.textMessage("我是小幫手"), { type: "flex", altText: "小幫手說明", contents: { type: "bubble", body: { type: "box", layout: "vertical", contents: [{ type: "text", text: "@小幫手 就好" }, { type: "button", action: { type: "message", label: "叫小幫手", text: "小幫手 說明" } }] } } }]);
@@ -119,7 +128,9 @@ t(A.groupPersona("dongpo", "Ben", false).includes("不合時宜") && A.groupPers
 const prevFetch = globalThis.fetch; const imgCalls = []; let imgMode = "ok";
 globalThis.fetch = async (url, init) => {
   if (String(url).includes("api.openai.com/v1/images")) {
-    const b = JSON.parse(init.body); imgCalls.push(b);
+    const b = JSON.parse(init.body); imgCalls.push({ ...b, _path: String(url).split("/v1/images/")[1] });
+    if (imgMode === "editfail" && String(url).endsWith("/edits")) return new Response(JSON.stringify({ error: { code: "invalid_value", message: "Invalid value for 'images'." } }), { status: 400 });
+    if (imgMode === "editblocked" && String(url).endsWith("/edits")) return new Response(JSON.stringify({ error: { code: "moderation_blocked", message: "Your request was rejected by the safety system." } }), { status: 400 });
     if (imgMode === "blocked") return new Response(JSON.stringify({ error: { code: "moderation_blocked", message: "Your request was rejected by the safety system." } }), { status: 400 });
     if (imgMode === "fallback" && b.model === "gpt-image-2.6-flare") return new Response(JSON.stringify({ error: { code: "model_not_found", message: "The model does not exist" } }), { status: 404 });
     if (imgMode === "forbidden") return new Response(JSON.stringify({ error: { message: "Your organization must be verified to use this model." } }), { status: 403 });
@@ -139,6 +150,24 @@ t(Number(await A.kv.get(db, "img:n:C1:" + A.ymd(Date.now()))) === 1, "image dail
 imgMode = "blocked"; t((await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "x" })).blocked, "blocked by safety check");
 imgMode = "fallback"; t((await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "x" })).ok && imgCalls.at(-1).model === "gpt-image-2.5-flare", "falls back to an older image model");
 imgMode = "forbidden"; t(/通知管理員/.test((await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "x" })).error || ""), "permission problem tells admin");
+// 畫她自己（Ben 12/24：一定要是大頭貼那張臉）：images/edits 帶大頭貼當參考；有快取就用 data URL，沒有就用公開網址
+imgMode = "ok"; imgCalls.length = 0;
+const sr1 = await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "她在燭光下回眸", self: true });
+t(sr1.ok && imgCalls.length === 1 && imgCalls[0]._path === "edits" && imgCalls[0].images?.[0]?.image_url === "https://taxtools.tw/api/line/icon/kangmin640.png" && /reference image is a portrait of Ma Kangmin/.test(imgCalls[0].prompt) && imgCalls[0].prompt.includes("她在燭光下回眸"), "self-portrait uses the avatar as face reference");
+await A.kv.set(db, "icon:kangmin640", "iVBORw0KGgo=");
+imgCalls.length = 0; await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "她在撫琴", self: true });
+t(imgCalls[0].images?.[0]?.image_url === "data:image/png;base64,iVBORw0KGgo=", "cached avatar goes as a data URL");
+imgMode = "editfail"; imgCalls.length = 0;
+const sr2 = await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "她在賞雪", self: true });
+t(sr2.ok && imgCalls.filter(c => c._path === "edits").length === 3 && imgCalls.at(-1)._path === "generations" && /small beauty mark/.test(imgCalls.at(-1).prompt) && /invalid_value/.test(await A.kv.get(db, "img:selferr")), "reference path fails: falls back to a described face and logs why");
+imgMode = "editblocked"; imgCalls.length = 0;
+const sr3 = await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "y", self: true });
+t(sr3.blocked && imgCalls.length === 1, "blocked with the reference: no second try another way");
+imgMode = "ok"; imgCalls.length = 0;
+await A.runTool({ ...ictx, cards: [], selfFace: false }, "draw_image", { prompt: "z", self: true });
+t(imgCalls.length === 1 && imgCalls[0]._path === "generations" && imgCalls[0].prompt === "z", "no avatar face where she isn't 馬康敏");
+imgCalls.length = 0; await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "風景" });
+t(imgCalls.length === 1 && imgCalls[0]._path === "generations" && imgCalls[0].prompt === "風景", "other drawings unchanged");
 await A.kv.set(db, "img:max", "2"); imgMode = "ok"; t(/上限/.test((await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "x" })).error || ""), "image daily cap");
 t(A.groupPersona("zhugeroast", "Ben", false).includes("draw_image") && A.groupPersona("zhugeroast", "Ben", false).includes("不畫成性感"), "persona drawing rules");
 globalThis.fetch = prevFetch;
