@@ -66,12 +66,20 @@ toolPlan = { name: "save_report", input: { title: "競品分析", content: "# �
 await say("U_amy", "做成報告");
 let g = calls.filter(c => c.url.startsWith("https://gas.example")).map(c => c.body.fn);
 t(g.includes("saveDoc") && /document\/d\/saveDoc/.test(JSON.stringify(claudeSeen.at(-1))), "saveDoc used " + g);
-t(calls.find(c => c.body?.fn === "saveDoc").body.args[2] === "報告", "into 報告 folder");
+t(calls.find(c => c.body?.fn === "saveDoc").body.args[2] === "群組共用（知道連結可看）", "group report into shared folder");
 { const txt = lastMsgs.map(m => m.text || "").join("\n"), cardDoc = lastMsgs.find(m => m.type === "flex");
   t(!/https:/.test(txt) && /報告做好了\n\n重點：A 品牌預算最高/.test(txt), "url stripped from text: " + JSON.stringify(txt));
   t(cardDoc && JSON.stringify(cardDoc).includes("開啟文件") && JSON.stringify(cardDoc).includes("document/d/saveDoc"), "doc card");
   t(!(lastMsgs[0].quickReply?.items || []).some(i => i.action.text === "/詳細分析"), "no 詳細分析 chip after report");
   t(calls.find(c => c.body?.fn === "saveDoc").body.args[1] === "# 競品\n- A\n| 品牌 | 預算 |\n|---|---|\n| A | 10 |", "content cleaned"); }
+// 私人助理群、一對一私訊做的報告：照舊放「報告」（不公開）
+sq.prepare("INSERT INTO line_kv VALUES('private:Cmine','1')").run();
+toolPlan = { name: "save_report", input: { title: "私人", content: "z" } };
+await send({ type: "message", source: { type: "group", groupId: "Cmine", userId: "U_ben" }, message: { type: "text", id: "mp" + n, text: "做成報告" } });
+t(calls.find(c => c.body?.fn === "saveDoc")?.body.args[2] === "報告", "private group report stays in 報告");
+toolPlan = { name: "save_report", input: { title: "私訊", content: "z" } };
+await send({ type: "message", source: { type: "user", userId: "U_ben" }, message: { type: "text", id: "mu" + n, text: "做成報告" } });
+t(calls.find(c => c.body?.fn === "saveDoc")?.body.args[2] === "報告", "1:1 report stays in 報告");
 gasFns.saveDoc = false; toolPlan = { name: "save_report", input: { title: "x", content: "y" } };
 await say("U_amy", "做成報告");
 g = calls.filter(c => c.url.startsWith("https://gas.example")).map(c => c.body.fn);
