@@ -29,9 +29,9 @@ const DM_CLOSED = "小幫手目前只在工作群組裡使用，私訊不開放�
 const GROUP_CHIPS = [];
 const USER_CHIPS = [];
 
-// 小孔明（孔明損友版）的開場白：進新群組、有新成員加入
-const JOIN_GREETS = ["小孔明來也。聽說這群傻子特別多，亮特地出山來指點迷津。有事喊一聲「小孔明」，沒事也行，亮心情好就理你。", "臥龍出山，諸位有福了。有事喊一聲「小孔明」；講蠢話的，亮一個都不放過。", "亮到了。有事喊「小孔明」，沒事也可以，亮看心情回。"];
-const WELCOME_GREETS = ["歡迎。亮是小孔明，這群最聰明的那個。有事喊一聲，沒事也別講蠢話，亮會嗆。", "新面孔？亮記下了。有事喊「小孔明」；講蠢話的話，亮可不客氣。", "歡迎入群。這群人的蠢話多半是亮在收拾的，有事喊「小孔明」。"];
+// 馬康敏（Ben 12/24 帳號改名）的開場白：進新群組、有新成員加入。只打招呼，不介紹功能
+const JOIN_GREETS = ["大家好，我是馬康敏。往後有事，喊一聲「康敏」就好。", "各位好，我是馬康敏，請多指教。有事叫我一聲「康敏」。", "大家好，康敏來了。有什麼要幫忙的，喊我一聲就好。"];
+const WELCOME_GREETS = ["歡迎～我是馬康敏，有事喊一聲「康敏」就好。", "歡迎加入，我是馬康敏。往後請多指教。", "新朋友好，我是康敏。有事叫我一聲就好。"];
 const pickGreet = list => list[Math.floor(Math.random() * list.length)];
 
 export async function onRequestPost({ request, env, waitUntil }) {
@@ -208,8 +208,8 @@ async function handle(env, ev, origin) {
   let text = raw;
   for (const m of [...self].sort((a, b) => b.index - a.index)) text = text.slice(0, m.index) + text.slice(m.index + m.length);
   // 電腦版 LINE 常常 @ 不到官方帳號：打字寫「@小幫手」也算在叫它（真正的 @ 已經在上面拿掉了）
-  const typedAt = /[@＠]\s?(小幫手|小孔明|孔明)/.test(text);
-  if (typedAt) text = text.replace(/[@＠]\s?(小幫手|小孔明|孔明)/g, "");
+  const typedAt = /[@＠]\s?(小幫手|小孔明|孔明|馬康敏|馬夫人|康敏)/.test(text);
+  if (typedAt) text = text.replace(/[@＠]\s?(小幫手|小孔明|孔明|馬康敏|馬夫人|康敏)/g, "");
   text = text.trim();
   const command = text.startsWith("/") || text.startsWith("／") ? text.replace(/^[/／]\s*/, "") : null;
   let addressed = !group || priv || self.length > 0 || typedAt || command !== null;   // @小幫手、按鈕送出的「/」指令；下面再判斷沒 @ 但是在跟它說話的
