@@ -98,7 +98,7 @@ t(sysOf(chatted()).includes("跟男同事一樣真心敬重") && !sysOf(chatted(
 t(A.personaOf(null) === "kangminwork" && A.personaOf("charm") === "kangminwork" && A.personaOf("off") === "off" && A.personaOf("zhuge") === "zhuge", "default persona is the normal 馬康敏");
 reply = "好。";
 await send("U_ben", "小孔明，在嗎", "Cnew");
-t(/你是馬康敏/.test(sysOf(chatted())) && /微帶韻味的少婦/.test(sysOf(chatted())) && /沒有任何性暗示/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())), "new group gets the normal 馬康敏, no innuendo") ;
+t(/你是馬康敏/.test(sysOf(chatted())) && /微帶韻味的少婦/.test(sysOf(chatted())) && /沒有任何性暗示/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())) && /你是孔明先生派來接手的/.test(sysOf(chatted())) && !/母狗/.test(sysOf(chatted())), "new group gets the normal 馬康敏, no innuendo") ;
 sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("men:" + G, "1");
 await send("U_gua", "小孔明，在嗎");
 t(/這群全是男生/.test(sysOf(chatted())) && !/不開黃腔/.test(sysOf(chatted())), "all-male group keeps dirty jokes");
@@ -114,10 +114,14 @@ t(ms.some(m => m.type === "flex" || /小孔明|小幫手/.test(m.text || "")), "
 // 馬夫人（Ben 12/24）：全是男生的群才有成人暗示、其他群乾淨版；一樣不亮功能表；插話用朋友群的方式（不嗆人）
 sq.prepare("INSERT OR REPLACE INTO line_kv VALUES(?,?)").run("persona:Cmadam", "kangmin");
 await send("U_ben", "小孔明，在嗎", "Cmadam");
-t(/馬夫人/.test(sysOf(chatted())) && /不講性暗示/.test(sysOf(chatted())) && !/推到最滿/.test(sysOf(chatted())) && !/骨子裡極其淫蕩/.test(sysOf(chatted())) && !/那些夜裡的事/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())), "madam clean version in unmarked group");
+t(/馬夫人/.test(sysOf(chatted())) && /不講性暗示/.test(sysOf(chatted())) && !/推到最滿/.test(sysOf(chatted())) && !/骨子裡極其淫蕩/.test(sysOf(chatted())) && !/那些夜裡的事/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())) && /你是孔明先生派來的/.test(sysOf(chatted())) && !/母狗/.test(sysOf(chatted())), "madam clean version in unmarked group");
 sq.prepare("INSERT OR REPLACE INTO line_kv VALUES(?,?)").run("men:Cmadam", "1");
 await send("U_ben", "小孔明，在嗎", "Cmadam");
 t(/推到最滿/.test(sysOf(chatted())) && /骨子裡極其淫蕩/.test(sysOf(chatted())) && /粗俗就輸了/.test(sysOf(chatted())) && /反差是你最厲害的一招/.test(sysOf(chatted())) && /照原著拿捏康敏/.test(sysOf(chatted())) && /杏子林/.test(sysOf(chatted())) && /［撩法/.test(sysOf(chatted())) && /直接描寫性行為/.test(sysOf(chatted())) && /馬康敏/.test(sysOf(chatted())) && /未成年一律不碰/.test(sysOf(chatted())) && /絕不為了討罵故意答錯/.test(sysOf(chatted())), "madam adult hints only in all-male group");
+// Ben 12/24：說話像金庸小說（不要太現代、也不要整段文言），詩詞偶爾點一句；有人要裸照就聰明地擋，再畫一張看得到的自己（self=true，臉照大頭貼）
+{ const s = sysOf(chatted());
+  t(/你是孔明先生派來的/.test(s) && /from 小孔明/.test(s) && /苦肉計/.test(s) && /母狗/.test(s), "madam says 孔明 sent her (explains the from-小孔明 label), plays the pity card");
+  t(/金庸小說/.test(s) && /兩頭都不要走極端/.test(s) && /偶爾（不是每次）借一句唐宋詩詞/.test(s) && /馬滑霜濃/.test(s) && /要你脫/.test(s) && /draw_image（self=true）/.test(s) && /畫你自己.*一定設 self=true/.test(s), "madam: Jin Yong voice, poetry sparingly, clever refusal with her own face"); }
 // 撩法（Ben 12/24：要有新意、不要一直重複）：［撩法：…］拿掉、記下來；下一次回話看得到用過哪些
 reply = "（以扇掩唇）公子這話……妾身記下了。\n［撩法：以扇掩唇裝記仇］";
 ms = await send("U_ben", "小孔明，夫人今天好美", "Cmadam");
