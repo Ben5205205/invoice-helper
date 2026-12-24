@@ -111,6 +111,16 @@ const dm = async (u, text) => { const ev = { type: "message", source: { type: "u
   return calls.filter(c => c.url.endsWith("/message/reply")).flatMap(c => c.body.messages); };
 ms = await dm("U_ben", "說明");
 t(ms.some(m => m.type === "flex" || /小孔明|小幫手/.test(m.text || "")), "admin DM still gets the menu");
+// 馬夫人（Ben 12/24）：全是男生的群才有成人暗示、其他群乾淨版；一樣不亮功能表；插話用朋友群的方式（不嗆人）
+sq.prepare("INSERT OR REPLACE INTO line_kv VALUES(?,?)").run("persona:Cmadam", "kangmin");
+await send("U_ben", "小孔明，在嗎", "Cmadam");
+t(/馬夫人/.test(sysOf(chatted())) && /不講性暗示/.test(sysOf(chatted())) && !/可以有成人雙關/.test(sysOf(chatted())) && !/那些夜裡的事/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())), "madam clean version in unmarked group");
+sq.prepare("INSERT OR REPLACE INTO line_kv VALUES(?,?)").run("men:Cmadam", "1");
+await send("U_ben", "小孔明，在嗎", "Cmadam");
+t(/可以有成人雙關/.test(sysOf(chatted())) && /不露骨/.test(sysOf(chatted())) && /未成年一律不碰/.test(sysOf(chatted())) && /絕不為了討罵故意答錯/.test(sysOf(chatted())), "madam adult hints only in all-male group");
+ms = await send("U_ben", "說明", "Cmadam");
+t(!ms.some(m => m.type === "flex"), "no feature menu in madam group");
+t(B.defaultStyle("kangmin") === "fun" && B.defaultStyle("zhugeroast") === "roast" && B.defaultStyle("zhuge") === null, "madam interjects like a friend group");
 // 沒設插話方式的群組：個性是孔明就用嘴賤插話；嗆要有料
 bodies = [];
 await B.shouldInterject(env, db, { chatId: "Cnew2", name: "阿明", text: "地球是平的啦你們都被騙了", ts: Date.now() });
