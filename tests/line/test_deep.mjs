@@ -89,6 +89,22 @@ await say("U_ben", "設定紀錄表");
 let r = lastMsgs.map(m => m.text).join("");
 t(/已建立紀錄表/.test(r) && calls.some(c => c.body?.fn === "createLog" && c.body.args[1].includes("假設／內容")), "createLog " + r.slice(0, 60));
 t(sq.prepare("SELECT v FROM line_kv WHERE k='booktype:Cad'").get()?.v === "log", "booktype log");
+t(calls.some(c => c.body?.fn === "shareSheet" && c.body.args[0] === "S") && /知道連結的人都能看/.test(r), "group sheet opened by link");
+// 私人助理群建的表、綁定現成的表：不改權限
+sq.prepare("DELETE FROM line_books").run();
+await send({ type: "message", source: { type: "group", groupId: "Cmine", userId: "U_ben" }, message: { type: "text", id: "mb" + n, text: "設定紀錄表" } });
+t(calls.some(c => c.body?.fn === "createLog") && !calls.some(c => c.body?.fn === "shareSheet"), "private group sheet stays private");
+sq.prepare("DELETE FROM line_books").run();
+sq.prepare("INSERT OR REPLACE INTO line_kv VALUES('roster:on:Cad','0')").run();   // 名冊功能會先接走試算表連結，這裡先關掉
+await say("U_ben", "設定記帳表 https://docs.google.com/spreadsheets/d/AbcdefghijklmnopqrstuvwxyZ/edit");
+t(calls.some(c => c.body?.fn === "linkBook") && !calls.some(c => c.body?.fn === "shareSheet"), "linked sheet not touched");
+sq.prepare("DELETE FROM line_kv WHERE k='roster:on:Cad'").run();
+// Apps Script 還沒加 shareSheet：照樣建好，只是不寫「知道連結」
+sq.prepare("DELETE FROM line_books").run(); gasFns.shareSheet = false;
+await say("U_ben", "設定紀錄表");
+r = lastMsgs.map(m => m.text).join("");
+t(/已建立紀錄表/.test(r) && !/知道連結的人都能看/.test(r), "old Apps Script: created, no link note");
+gasFns.shareSheet = true; sq.prepare("DELETE FROM line_books").run(); await say("U_ben", "設定紀錄表");
 await say("U_amy", "記一筆測試結果");
 t(claudeSeen[0].system[0].text.includes("這個群組綁定了紀錄表") && !claudeSeen[0].system[0].text.includes("有人請你記帳時"), "log wording in prompt");
 sq.prepare("DELETE FROM line_books").run(); gasFns.createLog = false;
