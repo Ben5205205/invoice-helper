@@ -59,7 +59,7 @@ let ms = await say(P, "U_ben", "今天四點確認信件");
 t(ms.length && claudeBodies.length && /貼身女秘書/.test(JSON.stringify(claudeBodies[0].system)) && /find_files/.test(JSON.stringify(claudeBodies[0].tools)), "no @ needed + persona + vault tools");
 ms = await say(G, "U_ben", "隨便問", true);
 t(claudeBodies.length && !/貼身女秘書/.test(JSON.stringify(claudeBodies[0].system)) && !/find_files/.test(JSON.stringify(claudeBodies[0].tools)), "no private persona in work group");
-t(/你就是諸葛亮/.test(JSON.stringify(claudeBodies[0].system)) && /嘴也最賤/.test(JSON.stringify(claudeBodies[0].system)) && /不開黃腔/.test(JSON.stringify(claudeBodies[0].system)), "group roast persona on by default, no dirty jokes unless all-male");
+t(/你是馬康敏/.test(JSON.stringify(claudeBodies[0].system)) && /沒有任何性暗示/.test(JSON.stringify(claudeBodies[0].system)) && !/你就是諸葛亮/.test(JSON.stringify(claudeBodies[0].system)), "group gets the normal 馬康敏 by default, no dirty jokes unless all-male");
 sq.prepare("INSERT INTO line_kv VALUES(?, 'off')").run("persona:" + G);
 await say(G, "U_ben", "再問一次", true);
 t(!/你就是諸葛亮/.test(JSON.stringify(claudeBodies[0].system)), "persona off per group");
