@@ -147,5 +147,15 @@ globalThis.fetch = prevFetch;
   await A.kv.set(db, "icon:madam", Buffer.from([137, 80, 78, 71, 1, 2, 3]).toString("base64"));
   const r1 = await IC.onRequestGet({ params: { name: "madam.png" }, env: { DB: db } }), b1 = new Uint8Array(await r1.arrayBuffer());
   t(r1.status === 200 && r1.headers.get("content-type") === "image/png" && b1[0] === 137 && b1.length === 7, "icon served as png");
-  t((await IC.onRequestGet({ params: { name: "../x" }, env: { DB: db } })).status === 404 && (await IC.onRequestGet({ params: { name: "nope.png" }, env: { DB: db } })).status === 404, "icon 404s"); }
+  t((await IC.onRequestGet({ params: { name: "../x" }, env: { DB: db } })).status === 404 && (await IC.onRequestGet({ params: { name: "nope.png" }, env: { DB: db } })).status === 404, "icon 404s");
+  // 只設了雲端檔案 ID：第一次從 Apps Script 讀進來、存成 icon:<名稱>，之後不再讀雲端
+  const png = Buffer.from([137, 80, 78, 71, 9, 9]).toString("base64"); let reads = 0;
+  await A.kv.set(db, "gas:conf", JSON.stringify({ url: "https://gas.example/exec", key: "k" }));
+  await A.kv.set(db, "iconsrc:fromdrive", "FILEID123");
+  const f0 = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { if (String(url).startsWith("https://gas.example")) { reads++; const b = JSON.parse(init.body); return new Response(JSON.stringify({ ok: true, result: b.fn === "readFile" && b.args[0] === "FILEID123" ? { kind: "blob", mime: "image/png", data: png } : null })); } return f0(url, init); };
+  const r2 = await IC.onRequestGet({ params: { name: "fromdrive.png" }, env: { DB: db } }), b2 = new Uint8Array(await r2.arrayBuffer());
+  const r3 = await IC.onRequestGet({ params: { name: "fromdrive.png" }, env: { DB: db } });
+  globalThis.fetch = f0;
+  t(r2.status === 200 && b2[4] === 9 && r3.status === 200 && reads === 1 && (await A.kv.get(db, "icon:fromdrive")) === png, "icon loaded once from Drive then cached"); }
 console.log(`${ok} passed, ${bad} failed`); if (bad) process.exit(1);
