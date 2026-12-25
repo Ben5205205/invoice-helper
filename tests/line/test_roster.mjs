@@ -84,19 +84,30 @@ const card = sq.prepare("SELECT k,v FROM line_kv WHERE k LIKE 'roster:card:%'").
 aiOut = { title: "11-08名冊", order: ["NK", "福田︱尊榮富足大老闆", "NB-月繳", "J"], remove: [], split: null, note: "NK 改到最前面" };
 ms = await say("U_ben", "NK 放最前面，不用分份", { quotedMessageId: card.k.slice(12) });
 t(/1\. NK/.test(js(ms)) && /不分份/.test(js(ms)) && /NK 改到最前面/.test(js(ms)), "reconfig by reply " + js(ms).slice(0, 300));
-// 7. 金鑰過期（Ben 12/23）：不退回草稿，改排隊等 GitHub 每 5 分鐘來拿
+// 7. 金鑰過期（Ben 12/23）：不退回草稿，改排隊等 GitHub 的排程來拿；當下就私訊 Ben 原因和修法，群組照實說（Ben 12/25：「這怎麼不這樣跟我講」）
+const benPush = () => calls.filter(c => c.url.endsWith("/message/push") && c.body?.to === "U_ben").map(c => js(c.body.messages)).join(" ");
+const grpPush = () => calls.filter(c => c.url.endsWith("/message/push") && c.body?.to === G).map(c => js(c.body.messages)).join(" ");
 dispatchOk = false; ms = await pb("U_ben", "roster:go:" + job.id); dispatchOk = true;
-t(/排進去了/.test(js(ms)) && sq.prepare("SELECT status FROM line_roster_jobs").get().status === "queued", "dispatch fail → queued for the 5-minute pickup " + js(ms));
+t(/叫不起來/.test(js(ms)) && /通知 Ben/.test(js(ms)) && !/排進去了|5–15/.test(js(ms)) && sq.prepare("SELECT status FROM line_roster_jobs").get().status === "queued", "dispatch fail → queued, group told the truth " + js(ms));
+t(/401（金鑰過期或失效）/.test(benPush()) && /GH_DISPATCH_TOKEN/.test(benPush()) && /Actions 讀寫權限/.test(benPush()), "Ben gets the real cause and the fix " + benPush().slice(0, 200));
 sq.prepare("UPDATE line_roster_jobs SET status='draft' WHERE id=?").run(job.id);
+sq.prepare("DELETE FROM line_kv WHERE k LIKE 'roster:told:%'").run();
 const noKey = { ...env }; delete noKey.GH_DISPATCH_TOKEN;
-t(/排進去了/.test(await RO.goRoster(noKey, db, { chatId: G, id: job.id })) && sq.prepare("SELECT status FROM line_roster_jobs WHERE id=?").get(job.id).status === "queued", "no key at all → queued");
+calls = [];
+t(/叫不起來/.test(await RO.goRoster(noKey, db, { chatId: G, id: job.id })) && sq.prepare("SELECT status FROM line_roster_jobs WHERE id=?").get(job.id).status === "queued" && /沒有設定 GH_DISPATCH_TOKEN/.test(benPush()), "no key at all → queued, Ben told");
+calls = []; sq.prepare("UPDATE line_roster_jobs SET status='draft' WHERE id=?").run(job.id);
+await RO.goRoster(noKey, db, { chatId: G, id: job.id });
+t(!benPush(), "same roster: Ben is told only once");
 // 排隊太久才算失敗：排隊中 60 分鐘、做到一半 25 分鐘
 const L0 = (await import(R + "/lib/line.js")).lineClient("t");
 sq.prepare("UPDATE line_roster_jobs SET updated=? WHERE id=?").run(Date.now() - 30 * 60e3, job.id);
 t(await RO.rosterTick(env, db, L0) === 0, "queued 30 minutes is still waiting");
 sq.prepare("UPDATE line_roster_jobs SET status='running' WHERE id=?").run(job.id);
+sq.prepare("DELETE FROM line_kv WHERE k LIKE 'roster:told:%'").run();
 calls = [];
 t(await RO.rosterTick(env, db, L0) === 1 && sq.prepare("SELECT status FROM line_roster_jobs WHERE id=?").get(job.id).status === "failed", "running 30 minutes is a failure");
+t(/沒排出來/.test(grpPush()) && /通知 Ben/.test(grpPush()) && !/我會再檢查/.test(grpPush()), "group told honestly, no empty promise " + grpPush().slice(0, 160));
+t(/25 分鐘都沒做完/.test(benPush()) && /roster\.yml/.test(benPush()), "Ben told why it failed " + benPush().slice(0, 160));
 sq.prepare("UPDATE line_roster_jobs SET status='draft', updated=? WHERE id=?").run(Date.now(), job.id);
 // 沒開名冊的群組（朋友群、娛樂群，Ben 12/24）：舊卡片的按鈕按了也不理、不回話
 sq.prepare("UPDATE line_kv SET v='0' WHERE k=?").run("roster:on:" + G);
