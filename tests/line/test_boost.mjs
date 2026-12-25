@@ -109,9 +109,9 @@ t(!(await L.senderOf(db, "C1")), "no default, no overlay");
 L.lineHooks.senderFor = null;
 // 帳號改名小孔明：送出的文字、卡片上的「小幫手」換成小孔明，按鈕送出的指令不動
 const rn = L.renamed([L.textMessage("我是小幫手"), { type: "flex", altText: "小幫手說明", contents: { type: "bubble", body: { type: "box", layout: "vertical", contents: [{ type: "text", text: "@小幫手 就好" }, { type: "button", action: { type: "message", label: "叫小幫手", text: "小幫手 說明" } }] } } }]);
-t(rn[0].text === "我是馬康敏" && rn[1].altText === "馬康敏說明" && rn[1].contents.body.contents[0].text === "@馬康敏 就好" && rn[1].contents.body.contents[1].action.text === "小幫手 說明", "renamed outgoing");
+t(rn[0].text === "我是田伯光" && rn[1].altText === "田伯光說明" && rn[1].contents.body.contents[0].text === "@田伯光 就好" && rn[1].contents.body.contents[1].action.text === "小幫手 說明", "renamed outgoing");
 await L.lineClient("x").push("C1", [L.textMessage("小幫手報到")]);
-t(pushes.at(-1)?.messages?.[0]?.text === "馬康敏報到", "push uses new name");
+t(pushes.at(-1)?.messages?.[0]?.text === "田伯光報到", "push uses new name");
 const AD = await import(R + "/lib/address.js");
 t(AD.callsName("小孔明，幫我查天氣") && AD.callsName("孔明 你說呢") && !AD.callsName("孔明真的很聰明") && AD.stripName("小孔明，幫我算命") === "幫我算命", "calls 小孔明");
 t(zr.includes("未成年一律不碰") && /未成年/.test(gates.find(g => /嘴最賤/.test(g)) || ""), "minors off-limits");
@@ -153,13 +153,13 @@ imgMode = "forbidden"; t(/通知管理員/.test((await A.runTool({ ...ictx, card
 // 畫她自己（Ben 12/24：一定要是大頭貼那張臉）：images/edits 帶大頭貼當參考；有快取就用 data URL，沒有就用公開網址
 imgMode = "ok"; imgCalls.length = 0;
 const sr1 = await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "她在燭光下回眸", self: true });
-t(sr1.ok && imgCalls.length === 1 && imgCalls[0]._path === "edits" && imgCalls[0].images?.[0]?.image_url === "https://taxtools.tw/api/line/icon/kangmin640.png" && /reference image is a portrait of Ma Kangmin/.test(imgCalls[0].prompt) && imgCalls[0].prompt.includes("她在燭光下回眸"), "self-portrait uses the avatar as face reference");
-await A.kv.set(db, "icon:kangmin640", "iVBORw0KGgo=");
+t(sr1.ok && imgCalls.length === 1 && imgCalls[0]._path === "edits" && imgCalls[0].images?.[0]?.image_url === "https://taxtools.tw/api/line/icon/tian640.png" && /reference image is a portrait of this character: He is Tian Boguang/.test(imgCalls[0].prompt) && imgCalls[0].prompt.includes("她在燭光下回眸"), "self-portrait uses the avatar as face reference");
+await A.kv.set(db, "icon:tian640", "iVBORw0KGgo=");
 imgCalls.length = 0; await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "她在撫琴", self: true });
 t(imgCalls[0].images?.[0]?.image_url === "data:image/png;base64,iVBORw0KGgo=", "cached avatar goes as a data URL");
 imgMode = "editfail"; imgCalls.length = 0;
 const sr2 = await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "她在賞雪", self: true });
-t(sr2.ok && imgCalls.filter(c => c._path === "edits").length === 3 && imgCalls.at(-1)._path === "generations" && /small beauty mark/.test(imgCalls.at(-1).prompt) && /invalid_value/.test(await A.kv.get(db, "img:selferr")), "reference path fails: falls back to a described face and logs why");
+t(sr2.ok && imgCalls.filter(c => c._path === "edits").length === 3 && imgCalls.at(-1)._path === "generations" && /Tian Boguang/.test(imgCalls.at(-1).prompt) && /stubble/.test(imgCalls.at(-1).prompt) && /invalid_value/.test(await A.kv.get(db, "img:selferr")), "reference path fails: falls back to a described face and logs why");
 imgMode = "editblocked"; imgCalls.length = 0;
 const sr3 = await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "y", self: true });
 t(sr3.blocked && imgCalls.length === 1, "blocked with the reference: no second try another way");
@@ -170,6 +170,18 @@ imgCalls.length = 0; await A.runTool({ ...ictx, cards: [] }, "draw_image", { pro
 t(imgCalls.length === 1 && imgCalls[0]._path === "generations" && imgCalls[0].prompt === "風景", "other drawings unchanged");
 await A.kv.set(db, "img:max", "2"); imgMode = "ok"; t(/上限/.test((await A.runTool({ ...ictx, cards: [] }, "draw_image", { prompt: "x" })).error || ""), "image daily cap");
 t(A.groupPersona("zhugeroast", "Ben", false).includes("draw_image") && A.groupPersona("zhugeroast", "Ben", false).includes("不畫成性感"), "persona drawing rules");
+// 管理用的頭像產生器（Ben 12/26 換田伯光）：kv 沒設 key 就整個關著；帶對的 key 才能生圖、存圖
+{ const IG = await import(R + "/functions/api/line/icon-gen.js");
+  const igReq = (body, key) => IG.onRequestPost({ request: new Request("https://x.dev/api/line/icon-gen", { method: "POST", body: JSON.stringify(body), headers: key ? { "x-key": key } : {} }), env: { DB: db, OPENAI_API_KEY: "sk" } });
+  t((await igReq({ name: "tian", b64: "AAAA" }, "k")).status === 403, "icon maker is closed without a key in kv");
+  await A.kv.set(db, "icongen:key", "secret-k");
+  t((await igReq({ name: "tian", b64: "AAAA" }, "wrong")).status === 403 && (await igReq({ name: "Bad Name", b64: "AAAA" }, "secret-k")).status === 400 && (await igReq({ name: "tian", b64: "not base64!" }, "secret-k")).status === 400, "wrong key, bad name, bad data refused");
+  const igs = await (await igReq({ name: "tianx", b64: "data:image/png;base64,iVBORw0KGgo=" }, "secret-k")).json();
+  t(igs.ok && (await A.kv.get(db, "icon:tianx")) === "iVBORw0KGgo=", "stores an image resized in the browser");
+  imgMode = "ok"; imgCalls.length = 0;
+  const igg = await (await igReq({ name: "tiangen", prompt: "a rogue swordsman portrait" }, "secret-k")).json();
+  t(igg.ok && imgCalls.length === 1 && imgCalls[0]._path === "generations" && imgCalls[0].output_format === "jpeg" && imgCalls[0].quality === "high" && (await A.kv.get(db, "icon:tiangen")) === "/9j/AAA=", "generates and stores an avatar " + JSON.stringify(igg));
+  await db.prepare("DELETE FROM line_kv WHERE k='icongen:key'").run(); }
 globalThis.fetch = prevFetch;
 // 群組頭像網址（sender.iconUrl）：kv icon:<名稱> 的 PNG；名稱不對、沒有就 404
 { const IC = await import(R + "/functions/api/line/icon/[name].js");
