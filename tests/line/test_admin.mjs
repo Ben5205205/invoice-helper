@@ -91,7 +91,7 @@ t(/已建立記帳表/.test(txt(ms)) && sq.prepare("SELECT created_by FROM line_
 
 // 5. 費用 → @Ben
 ms = await say("Cg1", "U_amy", "小幫手這個月花多少");
-t(ms.some(m => m.type === "textV2" && /Amy 想知道(小幫手|小孔明|馬康敏)這個月花了多少/.test(m.text)), "cost question → @Ben");
+t(ms.some(m => m.type === "textV2" && /Amy 想知道(小幫手|小孔明|馬康敏|田伯光)這個月花了多少/.test(m.text)), "cost question → @Ben");
 
 // 6. 管理員自己記 → 所有群組
 await say("Cg1", "U_ben", "記住穩");
