@@ -95,10 +95,10 @@ reply = "好。";
 await send("U_ben", "小孔明，明天誰到？", "Cwork");
 t(sysOf(chatted()).includes("跟男同事一樣真心敬重") && !sysOf(chatted()).includes("小小撩撥"), "work-group persona used");
 // 預設個性（Ben 12/21）：沒設定的群組、新群組一律孔明損友版；黃腔只在標記全是男生的群
-t(A.personaOf(null) === "kangminwork" && A.personaOf("charm") === "kangminwork" && A.personaOf("off") === "off" && A.personaOf("zhuge") === "zhuge", "default persona is the normal 馬康敏");
+t(A.personaOf(null) === "tianwork" && A.personaOf("charm") === "tianwork" && A.personaOf("off") === "off" && A.personaOf("zhuge") === "zhuge" && A.personaOf("kangmin") === "kangmin", "default persona is the normal 田伯光 (12/26)");
 reply = "好。";
 await send("U_ben", "小孔明，在嗎", "Cnew");
-t(/你是馬康敏/.test(sysOf(chatted())) && /微帶韻味的少婦/.test(sysOf(chatted())) && /沒有任何性暗示/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())) && /你是孔明先生派來接手的/.test(sysOf(chatted())) && !/母狗/.test(sysOf(chatted())), "new group gets the normal 馬康敏, no innuendo") ;
+t(/你是田伯光/.test(sysOf(chatted())) && /萬里獨行/.test(sysOf(chatted())) && /不開黃腔、不講葷段子/.test(sysOf(chatted())) && !/你就是諸葛亮/.test(sysOf(chatted())) && /from 小孔明/.test(sysOf(chatted())) && !/母狗|風流帳/.test(sysOf(chatted())), "new group gets the normal 田伯光, no dirty jokes") ;
 sq.prepare("INSERT INTO line_kv VALUES(?,?)").run("men:" + G, "1");
 await send("U_gua", "小孔明，在嗎");
 t(/這群全是男生/.test(sysOf(chatted())) && !/不開黃腔/.test(sysOf(chatted())), "all-male group keeps dirty jokes");
@@ -133,6 +133,24 @@ t(/你最近已經用過的撩法/.test(sysOf(chatted())) && /以扇掩唇裝記
 ms = await send("U_ben", "說明", "Cmadam");
 t(!ms.some(m => m.type === "flex"), "no feature menu in madam group");
 t(B.defaultStyle("kangmin") === "madam" && B.defaultStyle("zhugeroast") === "roast" && B.defaultStyle("zhuge") === null, "madam has her own interjection pace");
+// 田伯光（Ben 12/26 帳號換人）：朋友群（tian）豪爽、好酒、愛吹牛、講義氣；葷段子只在全男群；原著的惡行和儀琳一律不提
+sq.prepare("INSERT OR REPLACE INTO line_kv VALUES(?,?)").run("persona:Ctian", "tian");
+await send("U_ben", "田兄，在嗎", "Ctian");
+{ const s = sysOf(chatted());
+  t(/你就是田伯光/.test(s) && /萬里獨行/.test(s) && /不可不戒/.test(s) && /好色那一面在這裡收起來/.test(s) && !/吹自己的風流帳/.test(s) && /金庸小說/.test(s), "tian clean version in unmarked group"); }
+sq.prepare("INSERT OR REPLACE INTO line_kv VALUES(?,?)").run("men:Ctian", "1");
+await send("U_ben", "伯光，喝一杯", "Ctian");
+{ const s = sysOf(chatted());
+  t(/吹自己的風流帳/.test(s) && /強迫、下藥、偷襲、擄人、跟蹤女人都不是梗/.test(s) && /跟儀琳有關的事（她是未成年的小尼姑）一律不提/.test(s) && /［梗：/.test(s) && /一定設 self=true/.test(s) && /from 小孔明/.test(s), "tian full version only in all-male group, with hard limits"); }
+reply = "哈哈，這酒田某包了！\n［梗：吹在衡陽城喝倒三條大漢］";
+ms = await send("U_ben", "田兄，今晚誰請", "Ctian");
+{ const said = ms.map(m => m.text || "").join("");
+  t(/這酒田某包了/.test(said) && !/梗：/.test(said) && (await B.usedTeases(db, "Ctian")).map(x => x.p).join() === "吹在衡陽城喝倒三條大漢", "gag tag hidden and recorded: " + said); }
+reply = "好。";
+await send("U_ben", "田兄，再來", "Ctian");
+t(/你最近已經用過的梗/.test(sysOf(chatted())) && /喝倒三條大漢/.test(sysOf(chatted())), "next reply sees used gags");
+ms = await send("U_ben", "說明", "Ctian");
+t(!ms.some(m => m.type === "flex") && B.defaultStyle("tian") === "madam" && B.defaultStyle("tianwork") === null, "no feature menu in tian group; tian chimes in like the main character");
 // 沒設插話方式的群組：個性是孔明就用嘴賤插話；嗆要有料
 bodies = [];
 await A.kv.set(db, "persona:Cnew2", "zhugeroast");   // 孔明損友版的群組（現在要明確設定；預設是正常版馬康敏）
@@ -154,7 +172,7 @@ t(!(await B.interjectOn(db, "Cvend")) && (await B.interjectOn(db, "Cfriends")), 
 { const body = JSON.stringify({ events: [{ webhookEventId: "ejoin", replyToken: "rt", timestamp: Date.now(), type: "join", source: { type: "group", groupId: "Cjoined" } }] }); calls = [];
   await wh.onRequestPost({ request: new Request("https://x.dev/api/line/webhook", { method: "POST", body, headers: { "x-line-signature": createHmac("sha256", "s").update(body).digest("base64"), "x-from-queue": "1" } }), env });
   const greet = calls.filter(c => c.url.endsWith("/message/reply")).flatMap(c => c.body.messages)[0]?.text || "";
-  t((await A.kv.get(db, "boost:Cjoined")) === "1" && /馬康敏|康敏/.test(greet) && !/小幫手|😊|亮/.test(greet), "new group: full mode on, 馬康敏 greeting: " + greet); }
+  t((await A.kv.get(db, "boost:Cjoined")) === "1" && /田伯光|伯光|田兄/.test(greet) && !/小幫手|😊|亮/.test(greet), "new group: full mode on, 田伯光 greeting: " + greet); }
 // 嗆人群（Ben 12/21 主動出擊；12/23 改：話太多，不用每句都回）：短句也看、有人講到他一定接；真的跟他有關或有明確吐槽點才接，兩次之間至少 2 分鐘
 gateReply = { speak: true, kind: "吐槽", why: "有人在講亮", confidence: 0.4 };
 bodies = []; const t0 = Date.now();
