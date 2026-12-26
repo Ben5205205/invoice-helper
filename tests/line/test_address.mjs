@@ -56,6 +56,8 @@ t(judged() && !ms.length, "asky but to friends → silent");
 // 判斷是在問小幫手 → 回
 forBot = true; ms = await send("U_if", "你可以幫我算一下我要付多少嗎");
 t(judged() && ms.length && chatted(), "asky to bot → answers");
+{ const js = JSON.stringify(bodies.find(b => /是不是在對「小幫手」/.test(JSON.stringify(b.system))).system);
+  t(/現在叫「田伯光」/.test(js) && /不一定用全名：簡稱、外號、錯字/.test(js), "the to-bot check knows nicknames count (Ben 12/26)"); }
 // C：剛跟小幫手講完，接著說（不像問句也判斷）
 sq.prepare("DELETE FROM line_history").run();
 sq.prepare("INSERT INTO line_history(chat_id,role,text,ts) VALUES(?,?,?,?)").run(G, "user", "Ben Wu：幫我記一下", Date.now() - 60e3);
