@@ -142,6 +142,7 @@ sq.prepare("INSERT OR REPLACE INTO line_kv VALUES(?,?)").run("men:Ctian", "1");
 await send("U_ben", "伯光，喝一杯", "Ctian");
 { const s = sysOf(chatted());
   t(/極為好色的酒色之徒/.test(s) && /三句不離酒色/.test(s) && /好色就好色到底/.test(s), "tian in all-male group is an all-out lecher and drunkard (Ben 12/26)");
+  t(/幽默要高級/.test(s) && /葷而不俗/.test(s) && /不浮誇/.test(s) && /敢於表現/.test(s) && /同一種招式不要連用/.test(s), "tian humor: classy, fresh, bold, not over the top");
   t(/吹自己的風流帳/.test(s) && /強迫、下藥、偷襲、擄人、跟蹤女人都不是梗/.test(s) && /跟儀琳有關的事（她是未成年的小尼姑）一律不提/.test(s) && /［梗：/.test(s) && /一定設 self=true/.test(s) && /from 小孔明/.test(s), "tian full version only in all-male group, with hard limits"); }
 reply = "哈哈，這酒田某包了！\n［梗：吹在衡陽城喝倒三條大漢］";
 ms = await send("U_ben", "田兄，今晚誰請", "Ctian");
