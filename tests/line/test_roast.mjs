@@ -206,7 +206,7 @@ for (let i = 0; i < 5; i++) sq.prepare("INSERT INTO line_msgs(chat_id,name,text,
 gateReply = { speak: true, kind: "吐槽", why: "普通的點", confidence: 0.55 }; bodies = [];
 t(!(await B.shouldInterject(env, db, { chatId: "Crg", name: "Joe", text: "隨便啦", ts: t0 })), "tian skips so-so moments (needs 0.6)");
 const rp = bodies.find(b => b.max_tokens === 600);
-t(/要精準：不用每句都回/.test(sysOf(rp)) && /提到跟你有關的（田伯光、酒/.test(sysOf(rp)) && /非常值得吐槽的點/.test(sysOf(rp)) && /需要幫忙/.test(sysOf(rp)) && /可接可不接的就不接/.test(sysOf(rp)), "tian's chat-in rules: his topics, help, really good jabs");
+t(/要精準：不用每句都回/.test(sysOf(rp)) && /提到跟你有關的（田伯光、酒/.test(sysOf(rp)) && /非常值得吐槽的點/.test(sysOf(rp)) && /需要幫忙/.test(sysOf(rp)) && /可接可不接的就不接/.test(sysOf(rp)) && /叫你不一定用全名/.test(sysOf(rp)) && /淫賊、色鬼/.test(sysOf(rp)), "tian's chat-in rules: his topics, help, really good jabs; nicknames count");
 gateReply = { speak: true, kind: "吐槽", why: "Joe 吹牛", confidence: 0.7 };
 const rg1 = await B.shouldInterject(env, db, { chatId: "Crg", name: "Joe", text: "我一個人喝兩打", ts: t0 + 1e3 });
 t(!!rg1 && !rg1.roast, "tian jumps in on a good one");
