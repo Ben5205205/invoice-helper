@@ -152,7 +152,7 @@ reply = "好。";
 await send("U_ben", "田兄，再來", "Ctian");
 t(/你最近已經用過的梗/.test(sysOf(chatted())) && /喝倒三條大漢/.test(sysOf(chatted())), "next reply sees used gags");
 ms = await send("U_ben", "說明", "Ctian");
-t(!ms.some(m => m.type === "flex") && B.defaultStyle("tian") === "madam" && B.defaultStyle("tianwork") === null, "no feature menu in tian group; tian chimes in like the main character");
+t(!ms.some(m => m.type === "flex") && B.defaultStyle("tian") === "rogue" && B.defaultStyle("tianwork") === null, "no feature menu in tian group; tian has his own precise chat-in style");
 // 沒設插話方式的群組：個性是孔明就用嘴賤插話；嗆要有料
 bodies = [];
 await A.kv.set(db, "persona:Cnew2", "zhugeroast");   // 孔明損友版的群組（現在要明確設定；預設是正常版馬康敏）
@@ -200,6 +200,17 @@ t(!!dm1 && !dm1.roast && /大家聊了幾句之後就找機會接一句/.test(sy
 t(!(await B.shouldInterject(env, db, { chatId: "Cmd", name: "Joe", text: "那幾點", ts: t0 + 30e3 })) && !!(await B.shouldInterject(env, db, { chatId: "Cmd", name: "Joe", text: "那幾點", ts: t0 + 65e3 })), "madam waits 1 minute between interjections");
 gateReply = { speak: true, kind: "撩", why: "x", confidence: 0.4 };
 t(!(await B.shouldInterject(env, db, { chatId: "Cmd", name: "Joe", text: "那幾點", ts: t0 + 200e3 })), "madam still skips low-confidence lines");
+// 田伯光的插話（Ben 12/26：提到跟他有關的、需要幫忙、非常值得吐槽的才主動接；不用每句回，自己抓、精準一點）：門檻 0.6、隔 90 秒
+await A.kv.set(db, "persona:Crg", "tian");
+for (let i = 0; i < 5; i++) sq.prepare("INSERT INTO line_msgs(chat_id,name,text,ts) VALUES(?,?,?,?)").run("Crg", "Joe", "今晚去哪喝 " + i, t0 - 300e3 + i * 1000);
+gateReply = { speak: true, kind: "吐槽", why: "普通的點", confidence: 0.55 }; bodies = [];
+t(!(await B.shouldInterject(env, db, { chatId: "Crg", name: "Joe", text: "隨便啦", ts: t0 })), "tian skips so-so moments (needs 0.6)");
+const rp = bodies.find(b => b.max_tokens === 600);
+t(/要精準：不用每句都回/.test(sysOf(rp)) && /提到跟你有關的（田伯光、酒/.test(sysOf(rp)) && /非常值得吐槽的點/.test(sysOf(rp)) && /需要幫忙/.test(sysOf(rp)) && /可接可不接的就不接/.test(sysOf(rp)), "tian's chat-in rules: his topics, help, really good jabs");
+gateReply = { speak: true, kind: "吐槽", why: "Joe 吹牛", confidence: 0.7 };
+const rg1 = await B.shouldInterject(env, db, { chatId: "Crg", name: "Joe", text: "我一個人喝兩打", ts: t0 + 1e3 });
+t(!!rg1 && !rg1.roast, "tian jumps in on a good one");
+t(!(await B.shouldInterject(env, db, { chatId: "Crg", name: "Joe", text: "真的啦", ts: t0 + 61e3 })) && !!(await B.shouldInterject(env, db, { chatId: "Crg", name: "Joe", text: "真的啦", ts: t0 + 95e3 })), "tian waits 90 seconds between interjections");
 // 判斷結果被截斷（沒有結尾的 }）也照樣插話；之前三分之一的判斷因為這樣作廢
 gateReply = '{"speak":true,"confidence":0.8,"kind":"吐槽","why":"Ian 說訊息被看光，亮要嗆他那些訊息根本沒營養，看了還傷眼';
 bodies = [];
